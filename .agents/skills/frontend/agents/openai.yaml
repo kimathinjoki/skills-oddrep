@@ -1,0 +1,4 @@
+interface:
+  display_name: 'Frontend Delegation'
+  short_description: 'Resume bidirectional frontend handoffs'
+  default_prompt: 'Use $frontend to record both model queues in a durable backlog, implement the backend, delegate the frontend to the peer CLI, and verify the integrated result.'

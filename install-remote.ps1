@@ -94,7 +94,10 @@ function Copy-SkillTree {
     )
 
     $name = Split-Path -Leaf $Source
-    if ($SkipFrontendDelegation -and $name -eq 'delegate-frontend-to-claude') {
+    # Both names, or the alias would install pointing at a primary that was
+    # skipped and read as a broken skill rather than an absent one.
+    if ($SkipFrontendDelegation -and
+        ($name -eq 'frontend' -or $name -eq 'delegate-frontend-to-claude')) {
         Write-Info "skipping $name by request"
         return
     }

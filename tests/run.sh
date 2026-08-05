@@ -67,9 +67,9 @@ test_install_is_inactive() {
   repo="$(new_repo inactive)"
 
   if "$bundle_root/install.sh" --repo "$repo" >/dev/null &&
-    [ -f "$repo/.claude/skills/codex-implementation/SKILL.md" ] &&
-    [ -f "$repo/.agents/skills/delegate-frontend-to-claude/SKILL.md" ] &&
-    [ -f "$repo/.agents/skills/route-codex-subagents/SKILL.md" ] &&
+    [ -f "$repo/.claude/skills/implementation/SKILL.md" ] &&
+    [ -f "$repo/.agents/skills/frontend/SKILL.md" ] &&
+    [ -f "$repo/.agents/skills/route-subagents/SKILL.md" ] &&
     [ -z "$(git -C "$repo" config --local --get core.hooksPath || true)" ]; then
     pass "install copies helpers without activating hooks"
   else
@@ -125,14 +125,14 @@ test_remote_installer_user_scope_is_idempotent_and_drift_safe() {
       return
     }
 
-  printf 'drift\n' >> "$home/.claude/skills/codex-review/SKILL.md"
+  printf 'drift\n' >> "$home/.claude/skills/peer-review/SKILL.md"
   HOME="$home" sh "$script" --from-dir "$bundle_root" >/dev/null 2>&1 || drift_status=$?
 
   if [ "$drift_status" -eq 2 ] &&
-    grep -Fq drift "$home/.claude/skills/codex-review/SKILL.md" &&
+    grep -Fq drift "$home/.claude/skills/peer-review/SKILL.md" &&
     HOME="$home" sh "$script" --from-dir "$bundle_root" --force >/dev/null 2>&1 &&
-    ! grep -Fq drift "$home/.claude/skills/codex-review/SKILL.md" &&
-    [ -f "$home/.agents/skills/route-codex-subagents/scripts/subagent_ledger.py" ]; then
+    ! grep -Fq drift "$home/.claude/skills/peer-review/SKILL.md" &&
+    [ -f "$home/.agents/skills/route-subagents/scripts/subagent_ledger.py" ]; then
     pass "remote installer user scope is idempotent and drift safe"
   else
     fail "remote installer user scope is idempotent and drift safe"
@@ -196,9 +196,9 @@ test_remote_installer_windows_documents_posix_only_runtime() {
 }
 
 test_subagent_routing_policy_is_bounded() {
-  local skill="$bundle_root/.agents/skills/route-codex-subagents/SKILL.md"
-  local packet="$bundle_root/.agents/skills/route-codex-subagents/references/task-packet.md"
-  local tool="$bundle_root/.agents/skills/route-codex-subagents/scripts/subagent_ledger.py"
+  local skill="$bundle_root/.agents/skills/route-subagents/SKILL.md"
+  local packet="$bundle_root/.agents/skills/route-subagents/references/task-packet.md"
+  local tool="$bundle_root/.agents/skills/route-subagents/scripts/subagent_ledger.py"
   local ledger="$test_root/subagent-ledger.json"
   local descendant_ledger="$test_root/subagent-descendant-ledger.json"
   local descendant_observe_status
@@ -264,7 +264,7 @@ test_subagent_routing_policy_is_bounded() {
 }
 
 test_subagent_ledger_requires_canonical_root() {
-  local tool="$bundle_root/.agents/skills/route-codex-subagents/scripts/subagent_ledger.py"
+  local tool="$bundle_root/.agents/skills/route-subagents/scripts/subagent_ledger.py"
   local root_ledger="$test_root/subagent-root-ledger.json"
   local status
 
@@ -291,7 +291,7 @@ test_subagent_ledger_requires_canonical_root() {
 }
 
 test_subagent_ledger_baselines_historical_agents() {
-  local tool="$bundle_root/.agents/skills/route-codex-subagents/scripts/subagent_ledger.py"
+  local tool="$bundle_root/.agents/skills/route-subagents/scripts/subagent_ledger.py"
   local ledger="$test_root/subagent-baseline-ledger.json"
   local status
 
@@ -332,7 +332,7 @@ test_subagent_ledger_baselines_historical_agents() {
 }
 
 test_subagent_ledger_rejects_baseline_spawn_settlement() {
-  local tool="$bundle_root/.agents/skills/route-codex-subagents/scripts/subagent_ledger.py"
+  local tool="$bundle_root/.agents/skills/route-subagents/scripts/subagent_ledger.py"
   local ledger="$test_root/subagent-baseline-settlement-ledger.json"
   local token
 
@@ -370,7 +370,7 @@ PY
 }
 
 test_subagent_ledger_reconciles_pending_spawn() {
-  local tool="$bundle_root/.agents/skills/route-codex-subagents/scripts/subagent_ledger.py"
+  local tool="$bundle_root/.agents/skills/route-subagents/scripts/subagent_ledger.py"
   local ledger="$test_root/subagent-pending-ledger.json"
   local pending_token
   local status
@@ -412,7 +412,7 @@ test_subagent_ledger_reconciles_pending_spawn() {
 }
 
 test_subagent_ledger_rejects_multiple_pending_spawns() {
-  local tool="$bundle_root/.agents/skills/route-codex-subagents/scripts/subagent_ledger.py"
+  local tool="$bundle_root/.agents/skills/route-subagents/scripts/subagent_ledger.py"
   local ledger="$test_root/subagent-multiple-pending-ledger.json"
   local status
 
@@ -437,7 +437,7 @@ test_subagent_ledger_rejects_multiple_pending_spawns() {
 }
 
 test_subagent_ledger_closes_charged_failed_spawn() {
-  local tool="$bundle_root/.agents/skills/route-codex-subagents/scripts/subagent_ledger.py"
+  local tool="$bundle_root/.agents/skills/route-subagents/scripts/subagent_ledger.py"
   local ledger="$test_root/subagent-failed-spawn-ledger.json"
   local failed_token
   local next_token
@@ -477,7 +477,7 @@ test_subagent_ledger_closes_charged_failed_spawn() {
 }
 
 test_subagent_ledger_rejects_prebaseline_schema() {
-  local tool="$bundle_root/.agents/skills/route-codex-subagents/scripts/subagent_ledger.py"
+  local tool="$bundle_root/.agents/skills/route-subagents/scripts/subagent_ledger.py"
   local ledger="$test_root/subagent-legacy-ledger.json"
 
   cat >"$ledger" <<'EOF'
@@ -507,10 +507,10 @@ test_drift_refusal() {
   local repo
   repo="$(new_repo drift)"
   "$bundle_root/install.sh" --repo "$repo" >/dev/null
-  printf '%s\n' "# local policy" >> "$repo/.claude/skills/codex-review/SKILL.md"
+  printf '%s\n' "# local policy" >> "$repo/.claude/skills/peer-review/SKILL.md"
 
   if ! "$bundle_root/install.sh" --repo "$repo" >/dev/null 2>&1 &&
-    grep -q '# local policy' "$repo/.claude/skills/codex-review/SKILL.md"; then
+    grep -q '# local policy' "$repo/.claude/skills/peer-review/SKILL.md"; then
     pass "install refuses and preserves locally drifted skills"
   else
     fail "install refuses and preserves locally drifted skills"
@@ -521,10 +521,10 @@ test_explicit_force() {
   local repo
   repo="$(new_repo force)"
   "$bundle_root/install.sh" --repo "$repo" >/dev/null
-  printf '%s\n' "# locally-modified" >> "$repo/.claude/skills/codex-review/SKILL.md"
+  printf '%s\n' "# locally-modified" >> "$repo/.claude/skills/peer-review/SKILL.md"
 
   if "$bundle_root/install.sh" --repo "$repo" --force >/dev/null 2>&1 &&
-    ! grep -q '^# locally-modified$' "$repo/.claude/skills/codex-review/SKILL.md"; then
+    ! grep -q '^# locally-modified$' "$repo/.claude/skills/peer-review/SKILL.md"; then
     pass "explicit force updates drifted bundled files"
   else
     fail "explicit force updates drifted bundled files"
@@ -537,7 +537,7 @@ test_symlink_refusal() {
   repo="$(new_repo symlink)"
   mkdir -p "$repo/.claude/skills" "$external_skill"
   printf '%s\n' "external" > "$external_skill/SKILL.md"
-  ln -s "$external_skill" "$repo/.claude/skills/codex-review"
+  ln -s "$external_skill" "$repo/.claude/skills/peer-review"
 
   if ! "$bundle_root/install.sh" --repo "$repo" --force >/dev/null 2>&1 &&
     grep -q '^external$' "$external_skill/SKILL.md"; then
@@ -721,11 +721,11 @@ test_cross_environment_protocol_stays_synced() {
 
 test_reciprocal_frontend_audit_contract() {
   if grep -q 'C-AUDIT-' \
-    "$bundle_root/.agents/skills/delegate-frontend-to-claude/SKILL.md" &&
+    "$bundle_root/.agents/skills/frontend/SKILL.md" &&
     grep -q 'frontend logic audit opportunity' \
       "$bundle_root/.claude/skills/ui-nitpicker/SKILL.md" &&
     grep -q 'Claude-authored frontend' \
-      "$bundle_root/.claude/skills/codex-review/SKILL.md"; then
+      "$bundle_root/.claude/skills/peer-review/SKILL.md"; then
     pass "delegated and direct Claude frontend work expose the Codex audit"
   else
     fail "delegated and direct Claude frontend work expose the Codex audit"
@@ -812,11 +812,11 @@ test_deliberation_preferences_and_alerts_stay_scoped() {
     grep -q 'codex.model' \
       "$bundle_root/.claude/skills/deliberate-with-peer/scripts/run-codex-peer.sh" &&
     ! grep -Rq 'codex-claude-skills/preferences.json' \
-      "$bundle_root/.agents/skills/delegate-frontend-to-claude" \
-      "$bundle_root/.claude/skills/codex-review" &&
+      "$bundle_root/.agents/skills/frontend" \
+      "$bundle_root/.claude/skills/peer-review" &&
     ! grep -Rq "printf.*\\\\a" \
       "$bundle_root/.agents/skills/deliberate-with-peer/scripts" \
-      "$bundle_root/.agents/skills/delegate-frontend-to-claude/scripts"; then
+      "$bundle_root/.agents/skills/frontend/scripts"; then
     pass "expensive model preferences and Claude notifications remain narrowly scoped"
   else
     fail "expensive model preferences and Claude notifications remain narrowly scoped"
@@ -831,14 +831,14 @@ test_test_first_contract_is_stated_everywhere() {
   local path
 
   for path in \
-    ".claude/skills/codex-implementation/SKILL.md" \
-    ".claude/skills/codex-implementation/references/implementation-prompt-template.md" \
-    ".claude/skills/codex-implementation/references/validation-and-handoff.md" \
+    ".claude/skills/implementation/SKILL.md" \
+    ".claude/skills/implementation/references/implementation-prompt-template.md" \
+    ".claude/skills/implementation/references/validation-and-handoff.md" \
     ".claude/skills/ui-nitpicker/SKILL.md" \
-    ".claude/skills/codex-review/SKILL.md" \
-    ".agents/skills/delegate-frontend-to-claude/SKILL.md" \
-    ".agents/skills/route-codex-subagents/SKILL.md" \
-    ".agents/skills/route-codex-subagents/references/task-packet.md"; do
+    ".claude/skills/peer-review/SKILL.md" \
+    ".agents/skills/frontend/SKILL.md" \
+    ".agents/skills/route-subagents/SKILL.md" \
+    ".agents/skills/route-subagents/references/task-packet.md"; do
     if ! grep -qiE 'failing test|test before|test-first|old behavior' \
       "$bundle_root/$path"; then
       missing="$missing $path(rule)"
@@ -1002,8 +1002,8 @@ test_test_policy_is_configurable() {
   grep -q 'testPolicy' "$bundle_root/preferences.example.json" ||
     missing="$missing preferences.example.json"
   grep -q 'testPolicy' \
-    "$bundle_root/.claude/skills/codex-implementation/SKILL.md" ||
-    missing="$missing codex-implementation"
+    "$bundle_root/.claude/skills/implementation/SKILL.md" ||
+    missing="$missing implementation"
   # Same three-state vocabulary as the existing peerAudit policy.
   grep -qi 'required' "$bundle_root/preferences.example.json" ||
     missing="$missing required-state"
@@ -1042,6 +1042,15 @@ test_resolve_config_suite() {
     pass "configuration resolver unit suite passes"
   else
     fail "configuration resolver unit suite passes"
+  fi
+}
+
+test_skill_alias_suite() {
+  if python3 -m unittest discover -s "$bundle_root/tests" \
+    -p 'test_skill_aliases.py' >/dev/null 2>&1; then
+    pass "provider-neutral skill names and their aliases agree"
+  else
+    fail "provider-neutral skill names and their aliases agree"
   fi
 }
 
@@ -1260,6 +1269,7 @@ test_bootstrap_offers_the_session_governor
 test_session_governor_suite
 test_session_governor_configurator_suite
 test_resolve_config_suite
+test_skill_alias_suite
 test_example_preferences_resolve
 test_collab_config_scripts_stay_synced
 test_session_governor_is_conservative

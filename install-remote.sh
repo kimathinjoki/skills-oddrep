@@ -48,7 +48,7 @@ Options:
   --from-dir PATH        Install from an existing bundle directory; skip download
   --force                Overwrite user-level skills that have local drift
   --skip-frontend-delegation
-                         Omit delegate-frontend-to-claude, which encodes an
+                         Omit the frontend skill, which encodes an
                          apps/web + TanStack + pnpm layout
   --dry-run              Report the resolved plan without writing anything
   --help                 Show this help
@@ -329,8 +329,11 @@ plan_skill() {
   name="$(basename "$src")"
   dst="$dst_root/$name"
 
+  # Both names, or the alias would install pointing at a primary that was
+  # skipped and read as a broken skill rather than an absent one.
   if [ "$skip_frontend_delegation" = "1" ] &&
-    [ "$name" = "delegate-frontend-to-claude" ]; then
+    { [ "$name" = "frontend" ] ||
+      [ "$name" = "delegate-frontend-to-claude" ]; }; then
     info "skipping $name by request"
     return 0
   fi

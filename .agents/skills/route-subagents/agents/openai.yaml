@@ -1,0 +1,4 @@
+interface:
+  display_name: "Route Subagents"
+  short_description: "Route bounded work to cost-aware peer roles"
+  default_prompt: "Use $route-subagents to delegate this work with bounded context, fan-out, and model cost."

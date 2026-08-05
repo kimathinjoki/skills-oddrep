@@ -36,9 +36,9 @@
   },
 
   "skills": {
-    "codex-implementation": { "model": "gpt-5.6-terra", "effort": "medium" },
+    "implementation": { "model": "gpt-5.6-terra", "effort": "medium" },
     "ui-nitpicker": { "model": "claude-fable-5" },
-    "delegate-frontend-to-claude": { "model": "claude-fable-5" }
+    "frontend": { "model": "claude-fable-5" }
   },
 
   "deliberation": {

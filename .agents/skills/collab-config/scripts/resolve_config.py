@@ -37,17 +37,41 @@ BUDGET_KEYS = ("maxCostUsd", "maxCacheRebuilds", "maxContextTokens")
 
 RESOLVED_FIELDS = ("provider", "model", "effort", "sandbox", "mode")
 
+# Provider-neutral primary skill name -> the provider-linked name kept as a
+# permanent alias. A name carrying a provider becomes false the moment the
+# operator reroutes that role: `codex-review` running on Claude reads as a
+# bug. The old names never expire, so existing habits and existing
+# preferences.json files keep resolving.
+SKILL_ALIASES = {
+    "implementation": "codex-implementation",
+    "peer-review": "codex-review",
+    "computer-use": "codex-computer-use",
+    "frontend": "delegate-frontend-to-claude",
+    "route-subagents": "route-codex-subagents",
+}
+
 # Which role each bundled skill needs. The bundle knows this about its own
 # skills, so an operator configuring a role by name does not have to wire every
 # skill to it by hand. A skill entry may override with an explicit "role".
 DEFAULT_SKILL_ROLES = {
-    "codex-implementation": "implementer",
-    "codex-review": "adversarial-review",
-    "codex-computer-use": "computer-use",
+    "implementation": "implementer",
+    "peer-review": "adversarial-review",
+    "computer-use": "computer-use",
+    "frontend": "frontend-implement",
     "ui-nitpicker": "design-engineer",
-    "delegate-frontend-to-claude": "frontend-implement",
     "deliberate-with-peer": "peer",
+    # No role was ever configured for this one, so it fell back to a role
+    # sharing its name. Stated explicitly rather than left to the fallback,
+    # because the alias below must land on the same role and the fallback
+    # would give each name a role of its own.
+    "route-subagents": "route-subagents",
 }
+
+# Each alias resolves through the same role as its primary, so a reroute made
+# on the role moves both names at once. Derived rather than written out, so the
+# two can never drift apart.
+for _primary, _alias in SKILL_ALIASES.items():
+    DEFAULT_SKILL_ROLES[_alias] = DEFAULT_SKILL_ROLES[_primary]
 
 
 class PolicyError(Exception):
@@ -156,13 +180,29 @@ def resolve_policy(config, key):
     return state
 
 
+def skill_counterpart(skill_name):
+    """The other name for one skill: primary -> alias, alias -> primary."""
+    if skill_name in SKILL_ALIASES:
+        return SKILL_ALIASES[skill_name]
+    for primary, alias in SKILL_ALIASES.items():
+        if alias == skill_name:
+            return primary
+    return None
+
+
 def resolve_skill(config, skill_name):
     """Walk skill -> role -> provider. Absent stays absent."""
     skills = config.get("skills") or {}
     roles = config.get("roles") or {}
     providers = config.get("providers") or {}
 
+    # An alias and its primary are one skill under two names, so a per-skill
+    # override written against either name applies to both. Without this, a
+    # preferences.json keyed on `codex-review` would be silently ignored the
+    # first time someone typed `peer-review`.
     skill_entry = skills.get(skill_name)
+    if not isinstance(skill_entry, dict):
+        skill_entry = skills.get(skill_counterpart(skill_name))
     if not isinstance(skill_entry, dict):
         skill_entry = {}
 

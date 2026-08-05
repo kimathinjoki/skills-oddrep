@@ -22,19 +22,43 @@ but does not activate it or change Git configuration.
 
 | Skill                         | Invoked by  | Delegates to | Purpose                                                                      |
 | ----------------------------- | ----------- | ------------ | ---------------------------------------------------------------------------- |
-| `codex-implementation`        | Claude Code | Codex        | Bounded implementation, debugging, refactoring, tests, or investigation      |
-| `codex-review`                | Claude Code | Codex        | Adversarial, read-only review of a diff, plan, branch, commit, or patch      |
-| `codex-computer-use`          | Claude Code | Codex        | Safe preparation of browser, screenshot, desktop, or visual-QA work          |
-| `ui-nitpicker`                | Claude Code | Codex        | UI implementation plus optional/required Codex frontend-logic audit          |
-| `delegate-frontend-to-claude` | Codex       | Claude Code  | Backend-first delegation of a bounded frontend slice with resumable queues   |
+| `implementation`              | Claude Code | Peer         | Bounded implementation, debugging, refactoring, tests, or investigation      |
+| `peer-review`                 | Claude Code | Peer         | Adversarial, read-only review of a diff, plan, branch, commit, or patch      |
+| `computer-use`                | Claude Code | Peer         | Safe preparation of browser, screenshot, desktop, or visual-QA work          |
+| `ui-nitpicker`                | Claude Code | Peer         | UI implementation plus optional/required frontend-logic audit                |
+| `frontend`                    | Codex       | Peer         | Backend-first delegation of a bounded frontend slice with resumable queues   |
 | `deliberate-with-peer`        | Either      | Other model  | Grounded proposals, critique, adjudication, and bounded consensus            |
-| `route-codex-subagents`       | Codex       | Codex        | Cost-aware Sol/Terra routing for explicitly requested internal delegation     |
+| `route-subagents`             | Codex       | Codex        | Cost-aware orchestrator/worker routing for requested internal delegation    |
 | `setup-collaboration-hooks`   | Codex       | —            | Safe installation, adaptation, composition, and deactivation of review hooks |
 | `collab-config`               | Either      | —            | View or change every bundle setting: models, billing, policies, budgets      |
 | `session-handoff`             | Either      | —            | Write a resumable handoff and end an expensive session cleanly               |
 
 `collab-config` and `session-handoff` are invocable by name — `/collab-config`
 in Claude Code, `$collab-config` in Codex — and ship in both environments.
+
+### Skill names and their permanent aliases
+
+Every routed skill has a provider-neutral primary name, because the provider is
+configurable. A role pointed somewhere new makes a name like `codex-review`
+describe something that is no longer happening, and `route-codex-subagents`
+said nothing its own directory did not.
+
+The original names remain as permanent aliases in both environments. They never
+expire, and the resolver treats each pair as one skill, so a per-skill override
+in `preferences.json` written against either name applies to both.
+
+| Primary | Permanent alias |
+| --- | --- |
+| `implementation` | `codex-implementation` |
+| `peer-review` | `codex-review` |
+| `computer-use` | `codex-computer-use` |
+| `frontend` | `delegate-frontend-to-claude` |
+| `route-subagents` | `route-codex-subagents` |
+
+`peer-review` is distinct from `deliberate-with-peer`: the first attacks a
+change to find defects, the second reconciles two models' opinions on a
+decision. The neutral name avoids colliding with the `/review` command that
+Claude Code already provides.
 
 ## How the two-way workflow works
 
@@ -137,7 +161,7 @@ curl -fsSL .../install-remote.sh | sh -s -- --skip-frontend-delegation
 | `--source-repo OWNER/NAME` | Fetch from a fork |
 | `--from-dir PATH` | Install from a local bundle and skip the download |
 | `--force` | Update user-level skills that have local drift |
-| `--skip-frontend-delegation` | Omit the layout-specific `delegate-frontend-to-claude` |
+| `--skip-frontend-delegation` | Omit the layout-specific `frontend` |
 | `--dry-run` | Report the resolved plan without writing |
 
 Drift protection matches the local installer: existing user skills that differ
@@ -151,11 +175,11 @@ destinations are never written through.
 | Claude and Codex skills | yes | yes | yes | yes |
 | `review-hooks` deterministic gates | yes | Bash 4 required | yes | no |
 | `review_gate` AI review | yes | Bash 4 required | yes | no |
-| `route-codex-subagents` ledger | yes | yes | yes | no |
+| `route-subagents` ledger | yes | yes | yes | no |
 
 Two platform limits are structural rather than incidental:
 
-- `review_gate/store.py` and `route-codex-subagents/scripts/subagent_ledger.py`
+- `review_gate/store.py` and `route-subagents/scripts/subagent_ledger.py`
   import `fcntl` for the advisory locking that makes the rolling spend ledger
   and the fan-out budget safe under concurrency. Native Windows Python has no
   `fcntl`, so the PowerShell installer is skills-only and refuses `-Repo`.
@@ -197,8 +221,10 @@ Uninstalling is a directory removal, because a user-level install writes
 nothing else:
 
 ```bash
-rm -rf ~/.claude/skills/{codex-computer-use,codex-implementation,codex-review,deliberate-with-peer,ui-nitpicker}
-rm -rf ~/.agents/skills/{delegate-frontend-to-claude,deliberate-with-peer,route-codex-subagents,setup-collaboration-hooks}
+rm -rf ~/.claude/skills/{computer-use,implementation,peer-review,deliberate-with-peer,ui-nitpicker}
+rm -rf ~/.claude/skills/{codex-computer-use,codex-implementation,codex-review}
+rm -rf ~/.agents/skills/{frontend,route-subagents,deliberate-with-peer,setup-collaboration-hooks}
+rm -rf ~/.agents/skills/{delegate-frontend-to-claude,route-codex-subagents}
 ```
 
 Repositories where you activated the hooks are separate, and deactivation
@@ -210,7 +236,7 @@ review-hooks/install.sh --repo /path/to/repo --deactivate
 
 ### One caveat before installing for everyone
 
-`delegate-frontend-to-claude` encodes the ownership model it was written for:
+`frontend` encodes the ownership model it was written for:
 `apps/web/`, TanStack navigation, a design system, `pnpm` checks, and a page
 visual-audit workflow. Installed at user level it is offered in every
 repository, including ones shaped differently. Either adapt it, or omit it:
@@ -295,19 +321,19 @@ For direct inspection from the target repository:
 
 ```bash
 find .claude/skills .agents/skills -maxdepth 2 -name SKILL.md -print | sort
-bash -n .agents/skills/delegate-frontend-to-claude/scripts/run-claude-frontend.sh
+bash -n .agents/skills/frontend/scripts/run-claude-frontend.sh
 ```
 
 Expected skill entry points:
 
 ```text
-.agents/skills/delegate-frontend-to-claude/SKILL.md
+.agents/skills/frontend/SKILL.md
 .agents/skills/deliberate-with-peer/SKILL.md
 .agents/skills/setup-collaboration-hooks/SKILL.md
-.claude/skills/codex-computer-use/SKILL.md
+.claude/skills/computer-use/SKILL.md
 .claude/skills/deliberate-with-peer/SKILL.md
-.claude/skills/codex-implementation/SKILL.md
-.claude/skills/codex-review/SKILL.md
+.claude/skills/implementation/SKILL.md
+.claude/skills/peer-review/SKILL.md
 .claude/skills/ui-nitpicker/SKILL.md
 ```
 
@@ -427,19 +453,19 @@ popularity signals, not security or quality audit evidence.
 Ask Claude Code:
 
 ```text
-Use codex-implementation to implement the narrowest fix for this bug, then inspect the complete diff and run the relevant tests yourself.
+Use implementation to implement the narrowest fix for this bug, then inspect the complete diff and run the relevant tests yourself.
 ```
 
 ### Claude → Codex review
 
 ```text
-Use codex-review adversarially on my staged changes. Block on concrete correctness, security, migration, data, or compatibility issues.
+Use peer-review adversarially on my staged changes. Block on concrete correctness, security, migration, data, or compatibility issues.
 ```
 
 ### Claude → Codex visual or browser work
 
 ```text
-Use codex-computer-use to prepare a scoped browser QA pass for the local checkout flow. Do not touch production, billing, or real customer data.
+Use computer-use to prepare a scoped browser QA pass for the local checkout flow. Do not touch production, billing, or real customer data.
 ```
 
 ### Claude-owned UI work
@@ -453,7 +479,7 @@ Use ui-nitpicker to review this dashboard against our design spec, write the imp
 Ask Codex:
 
 ```text
-Use delegate-frontend-to-claude to record both model queues in a durable backlog, implement and verify the backend contract, delegate the bounded frontend slice to Claude, and verify the integrated result.
+Use frontend to record both model queues in a durable backlog, implement and verify the backend contract, delegate the bounded frontend slice to Claude, and verify the integrated result.
 ```
 
 The Codex-side runner can also be invoked directly after creating the backlog and a filled handoff
@@ -462,7 +488,7 @@ prompt:
 ```bash
 prompt_file="$(mktemp /tmp/claude-frontend-handoff.XXXXXX.md)"
 
-.agents/skills/delegate-frontend-to-claude/scripts/run-claude-frontend.sh \
+.agents/skills/frontend/scripts/run-claude-frontend.sh \
   --prompt-file "$prompt_file" \
   --backlog-file "plans/agent-handoffs/<task-slug>.md" \
   --repo "$PWD"
@@ -480,7 +506,7 @@ verdict covers state, data flow, contract consumption, permissions, failure stat
 semantics, rendering cost, and test sensitivity; Claude retains design ownership and fixes its
 frontend findings.
 
-Direct Claude Code UI work gets the same opportunity through `ui-nitpicker` → `codex-review`. The
+Direct Claude Code UI work gets the same opportunity through `ui-nitpicker` → `peer-review`. The
 policy is `required`, `offer`, or `off`. An explicit skip records authority and reason; capacity or
 execution failure is `INCONCLUSIVE`, never a pass.
 
@@ -538,7 +564,7 @@ models — Opus 5 for coding, Fable 5 for the frontend:
     "codex":  { "billing": "api",  "model": "gpt-5.6-sol" }
   },
   "skills": {
-    "codex-implementation": { "model": "gpt-5.6-terra", "effort": "medium" },
+    "implementation": { "model": "gpt-5.6-terra", "effort": "medium" },
     "ui-nitpicker":         { "model": "claude-fable-5" }
   }
 }
@@ -553,7 +579,7 @@ Inspect what a skill will actually use:
 ```bash
 resolver=.claude/skills/collab-config/scripts/resolve_config.py
 python3 "$resolver" --skill ui-nitpicker
-python3 "$resolver" --skill codex-review
+python3 "$resolver" --skill peer-review
 python3 "$resolver" --policy testPolicy
 python3 "$resolver" --show
 ```
@@ -720,7 +746,7 @@ read-heavy exploration. An unavailable cheaper adapter never silently fans out i
 See [Codex subagent routing architecture](docs/harness/codex-subagent-routing-architecture.md) for
 the routing seam, task packet, configuration, escalation rules, and worker return contract.
 
-The installable `route-codex-subagents` skill applies this policy when a user, `AGENTS.md`, or
+The installable `route-subagents` skill applies this policy when a user, `AGENTS.md`, or
 another skill explicitly requests subagents. It uses explicit Terra model/effort overrides where
 the active spawn contract permits them, tracks concurrent and cumulative fan-out, and centralizes
 the acceptance-ledger and escalation contract. Installing the bundle makes the workflow available
@@ -744,7 +770,7 @@ without changing personal Codex model or quota settings.
 The Claude → Codex skills are broadly repository-agnostic and instruct the agent to discover local
 guidance before acting.
 
-`delegate-frontend-to-claude` currently encodes the ownership model it was designed for:
+`frontend` currently encodes the ownership model it was designed for:
 
 - Codex owns backend services, APIs, SQL, migrations, and shared backend contracts.
 - Claude owns `apps/web/` implementation and frontend tests.
@@ -763,23 +789,32 @@ replacement conventions.
   collab-config/
   session-handoff/
   deliberate-with-peer/
-  delegate-frontend-to-claude/
+  frontend/
     SKILL.md
     agents/openai.yaml
     references/
       delegation-backlog-template.md
       frontend-handoff-template.md
     scripts/run-claude-frontend.sh
-  route-codex-subagents/
+  delegate-frontend-to-claude/        # permanent alias
+    SKILL.md
+    agents/openai.yaml
+  route-subagents/
     SKILL.md
     references/task-packet.md
     scripts/subagent_ledger.py
+  route-codex-subagents/              # permanent alias
+    SKILL.md
+    agents/openai.yaml
   setup-collaboration-hooks/
     SKILL.md
 .claude/skills/
-  codex-computer-use/
-  codex-implementation/
-  codex-review/
+  computer-use/
+  implementation/
+  peer-review/
+  codex-computer-use/                 # permanent alias
+  codex-implementation/               # permanent alias
+  codex-review/                       # permanent alias
   collab-config/
     SKILL.md
     scripts/

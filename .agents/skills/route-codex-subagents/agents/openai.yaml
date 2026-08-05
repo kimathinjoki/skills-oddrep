@@ -1,4 +1,4 @@
 interface:
-  display_name: "Route Codex Subagents"
-  short_description: "Route bounded work to cost-aware Codex roles"
-  default_prompt: "Use $route-codex-subagents to delegate this work with bounded context, fan-out, and model cost."
+  display_name: "Route Codex Subagents (alias)"
+  short_description: "Permanent alias for the route-subagents skill"
+  default_prompt: "Use $route-subagents to delegate this work with bounded context, fan-out, and model cost."

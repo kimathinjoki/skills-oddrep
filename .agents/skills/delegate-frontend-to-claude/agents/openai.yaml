@@ -1,4 +1,4 @@
 interface:
-  display_name: 'Delegate Frontend to Claude'
-  short_description: 'Resume Codex-Claude frontend handoffs'
-  default_prompt: 'Use $delegate-frontend-to-claude to record both model queues in a durable backlog, implement the backend, delegate the frontend to Claude, and verify the integrated result.'
+  display_name: 'Delegate Frontend to Claude (alias)'
+  short_description: 'Permanent alias for the frontend skill'
+  default_prompt: 'Use $frontend to record both model queues in a durable backlog, implement the backend, delegate the frontend to the peer CLI, and verify the integrated result.'
