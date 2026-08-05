@@ -119,6 +119,11 @@ strictly more expensive than restarting from a record. This file is that record.
       disk, so there is nothing to inspect yet. Codex is installed
       (0.146.0, at `~/.codex/packages/standalone/releases/<ver>/bin/codex`) but
       has recorded no sessions.
+      **Re-probed this session and still blocked:** `SELECT COUNT(*) FROM
+      threads` still returns 0, no rollout `.jsonl` exists, and `codex` is
+      still absent from the sandboxed PATH. The binary itself does run when
+      called by absolute path (`codex-cli 0.146.0`), so the only missing
+      ingredient is a recorded session, which needs the operator.
       **Unblock:** run one real Codex session, then
       `sqlite3 ~/.codex/state_5.sqlite "SELECT rollout_path FROM threads LIMIT 1;"`
       and inspect that file for per-turn token usage. Only if it records usage
@@ -128,19 +133,60 @@ strictly more expensive than restarting from a record. This file is that record.
 
 ## Claude queue
 
-- [ ] `C-1` **Decided — implement it.** The operator chose the neutral-alias
-      option: "on skills routed to provider, we can have an alternative that's
-      not linked to provider." So add provider-neutral primary names
-      (`implementation`, `review`, `computer-use`, `frontend`) and keep the
-      `codex-*` names as permanent aliases so nobody's muscle memory breaks.
-      A rerouted skill must then be reachable under a name that stays true.
-      Touch: the skill directories, `DEFAULT_SKILL_ROLES` in
-      `resolve_config.py`, the README skills table, and a contract test that
-      both names resolve to the same role.
+**Empty.** All four remaining items landed in this session.
+
+- [x] `C-1` Done, and extended past the original scope. Primary names are now
+      provider-neutral with every old name kept as a permanent alias in the same
+      tree: `implementation`, `peer-review`, `computer-use`, `frontend`,
+      `route-subagents`. Three decisions worth not re-deriving:
+      * `peer-review`, not `review`. Claude Code already ships a `/review`
+        command; shadowing it makes which one runs a harness-dependent
+        accident. The operator chose this name over `adversarial-review`.
+      * `route-codex-subagents` was added to the rename set even though the
+        handoff did not list it. It lives only in the Codex tree, so `codex`
+        said nothing its directory did not, and the operator asked for the
+        Codex side to be covered too.
+      * Aliases are real directories holding a delegating stub, **never
+        symlinks**: `tar` preserves a symlink and `python3 -m zipfile` follows
+        it, so a symlinked alias ships as a link in one archive and a full copy
+        in the other. A test forbids symlinks in both skill trees.
+      `DEFAULT_SKILL_ROLES` derives each alias from its primary so they cannot
+      drift, and `resolve_skill` falls back to the counterpart name for
+      per-skill overrides — otherwise a `preferences.json` keyed on
+      `codex-review` is silently ignored the first time someone types
+      `peer-review`, routing work somewhere the operator never chose.
 - [x] `C-2` Done. `resolve_config.py` walks skill -> role -> provider, refuses
       to invent a value, and enforces the two precedence classes. 22 tests.
 - [x] `C-3` Done. `resolve_policy()` returns `testPolicy` / `peerAudit` with
       documented defaults; `--policy` prints it for skills to consume.
+- [x] `C-4` Done. `review-gate cache stats|explain|prune` in
+      `review-hooks/review_gate/cacheadmin.py`. Reachability roots are exactly
+      `cache/`, `state/`, and `acks/` via `report_path`, because each of those
+      re-digests its report and discards itself when it disappears — so
+      deleting a referenced report makes the gate re-buy that review.
+      `latest.md` is a rendered copy that **no code reads back** (verified by
+      grep); had it counted as a root, the newest refusal run would pin itself
+      forever and prune would reclaim nothing. `prune` reports and exits unless
+      given `--yes`, and refuses outright when any pointer file is unreadable.
+      Ledger compaction drops only entries beyond twice the spend window and
+      rewrites **in place under the same `flock` `reserve` takes** — replacing
+      the inode would leave a concurrent holder locked on a file nobody reads.
+      Duplicate run ids are deliberately not collapsed: that is only
+      equivalent while the file stays chronological, and two lines per run is
+      not the growth problem. 12 tests.
+- [x] `C-5` Done, implementing the design doc rather than the narrower
+      touch-point list. The doc maps the plan-mode refusal code to
+      `quota_window` and denominates the plan window in "calls or tokens", but
+      the handoff listed no key to make that reachable — so a literal reading
+      would have shipped a reason code that can never fire.
+      `AI_REVIEW_ROLLING_CALL_LIMIT` (default `0`, off) is that key, which also
+      preserves the minimal behavior when unset. Under `plan` the ledger writes
+      `notional_usd` under a *different key* rather than a flag beside a shared
+      one, so no reader can mistake it for money charged. Setting the limit the
+      declared mode cannot enforce is a validation error naming both keys.
+      `unknown` is the default and fails closed on the paid path, beside the
+      existing unnamed-model and personal-quota refusals — a deliberate break
+      for existing installs. 16 tests.
 - [x] `C-6` Done. Model rates are configurable via `modelRates`, so a new or
       repriced model needs no code change. An unpriced model now prints the
       exact JSON to add.
@@ -149,22 +195,26 @@ strictly more expensive than restarting from a record. This file is that record.
       symlinked path (all of macOS `TMPDIR`) had valid deliberation files
       rejected. Both runners now use `pwd -P`, as run-claude-frontend.sh
       already did.
-- [ ] `C-4` Add `review-gate cache stats|explain|prune`. `review_gate` still has
-      no eviction: `ai-reviews/runs/` grows on every refusal and
-      `spend/ledger.jsonl` is re-read whole on every reserve.
-- [ ] `C-5` Add `AI_REVIEW_BILLING_MODE=api|plan|unknown`. Fully specified in
-      `docs/harness/collaboration-configuration-architecture.md` — implement
-      that, do not redesign it. Exact touch points:
-      * `review-hooks/scripts/load-profile.sh` — default and export the new key
-      * `review-hooks/review_gate/policy.py` — validate it onto `Policy`
-      * `review-hooks/review_gate/core.py` — under `plan`, skip the rolling
-        limit refusal and use reason code `quota_window`, not `spend_limit`
-      * `review-hooks/review_gate/store.py` — write `notional_usd` instead of
-        `actual_usd` under `plan`
-      * `review-hooks/profiles/generic.conf` + README
-      Under `api`, existing behavior must be byte-for-byte unchanged — assert
-      that in a test. A plan-mode profile that also sets a dollar limit should
-      fail validation rather than silently ignoring it.
+
+## Open, not yet queued
+
+- [ ] `N-1` **Bidirectional invocation.** Provider-neutral *names* landed; who
+      may *invoke* a skill did not change, and is still decided by which tree
+      ships it. Only `collab-config`, `deliberate-with-peer`, and
+      `session-handoff` are mirrored into both, which is why only those read
+      "Either" in the README table.
+      Making `implementation`, `peer-review`, or `computer-use` invocable from
+      Codex is not a copy: their bodies say "delegate to the local Codex CLI",
+      which is incoherent when Codex is the invoker — it would delegate to
+      itself. Each needs rewriting to address "the peer provider this role
+      resolves to", plus an `agents/openai.yaml`. Same in reverse for
+      `frontend`. Decide whether the bundle wants true symmetry before doing
+      this; it is a body rewrite, not a rename.
+- [ ] `N-2` **Version bump deferred.** `review-hooks/VERSION` is still `2.1.1`
+      and `RUNTIME_VERSION` still `2.1.0`, despite `C-5` being a breaking
+      behavior change. Not bumped because `README.md` pins `v2.1.1` as a
+      release tag in its curl example, so bumping without cutting the tag
+      creates a worse inconsistency. Fold this into `O-1`.
 
 ## Codex return queue
 
@@ -174,19 +224,34 @@ strictly more expensive than restarting from a record. This file is that record.
 ## Operator queue
 
 - [ ] `O-1` Merge `feat/cache-management` to `main`. The README's curl URLs
-      point at `main` and 404 until then.
+      point at `main` and 404 until then. Fold `N-2` in: cut the release tag
+      and bump `review-hooks/VERSION` and `RUNTIME_VERSION` together, since
+      `C-5` is a breaking change and `README.md` pins `v2.1.1` in its curl
+      example.
+      Note for the release notes: `C-5` makes existing installs refuse paid
+      reviews until `AI_REVIEW_BILLING_MODE` is declared. That is intended, but
+      it is the kind of change that should not arrive silently.
 - [ ] `O-2` Decide whether to enable the governor, and at which scope:
       `python3 .claude/skills/collab-config/scripts/configure_session_governor.py`
 
 ## Verification evidence
 
 ```
-tests/run.sh              45 tests, all pass (Bash 5.3 now installed)
+tests/run.sh                              46 tests, all pass
+review-hooks/tests/run.sh                 22 tests, all pass
 python3 -m unittest tests.test_session_governor            42 pass
 python3 -m unittest tests.test_configure_session_governor  29 pass
 python3 -m unittest tests.test_resolve_config              22 pass
+python3 -m unittest tests.test_skill_aliases                9 pass
+review-hooks python suite (discover)      70 pass
 ./package.sh --check      archives match
 git diff --check          clean
+```
+
+Run the review-hooks python suite from its own directory, not the bundle root:
+
+```bash
+cd review-hooks/tests && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s . -p 'test_*.py'
 ```
 
 ## Resume instructions
@@ -198,12 +263,19 @@ test, capture the failure, then implement.
 
 ### Exact next prompt
 
+The Claude queue is empty. What remains needs the operator (`O-1`, `O-2`), a
+recorded Codex session (`X-2`, `R-1`), or a scope decision (`N-1`, `N-2`).
+
+If you want the next piece of engineering work, it is `N-1`:
+
 ```text
-Read plans/agent-handoffs/session-cost-governance.md. Work only on C-4: add
-`review-gate cache stats|explain|prune` to review-hooks/review_gate. Eviction
-must be reachability-based — never delete a report that a live cache entry,
-branch state, or acknowledgement points at, or the gate silently re-buys the
-review. Also compact spend/ledger.jsonl, which is re-read whole on every
-reserve. Write the failing tests first and show me the failure before
-implementing. Do not touch any other queue item.
+Read plans/agent-handoffs/session-cost-governance.md. Work only on N-1: make
+the routed skills invocable from either environment. This is a body rewrite,
+not a rename -- `implementation`, `peer-review`, and `computer-use` currently
+say "delegate to the local Codex CLI", which is incoherent when Codex is the
+invoker, and `frontend` has the mirror-image problem. Rewrite each to address
+whichever peer provider its role resolves to, mirror it into the other tree
+with an agents/openai.yaml, and keep every existing alias resolving. Write the
+failing tests first and show me the failure before implementing. Do not touch
+any other queue item.
 ```
