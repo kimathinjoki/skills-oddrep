@@ -51,6 +51,12 @@ Do not use this skill for trivial edits that Claude can make directly faster and
    - Exceptions are allowed and must be stated, never silent: changes with no observable behavior
      (formatting, comments, documentation), a spike explicitly scoped as throwaway, or a repository
      with no test harness — where the first step is to say so and propose the narrowest harness.
+   - This is a default, not a mandate. A shared tool cannot impose a workflow on every repository
+     that installs it. Resolve `testPolicy` in this order: explicit user instruction; repository
+     guidance; `testPolicy.policy` in `~/.config/codex-claude-skills/preferences.json`; then
+     `required`. Under `required`, delegate with the failing test demanded. Under `offer`, say the
+     test-first path is available and proceed as asked. Under `off`, skip it silently — the
+     operator has already decided.
 
 5. Validate independently after Codex returns.
    - Inspect `git status`, `git diff`, and any generated files.

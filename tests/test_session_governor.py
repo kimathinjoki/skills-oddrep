@@ -14,11 +14,11 @@ import tempfile
 import unittest
 
 BUNDLE_ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(BUNDLE_ROOT / "scripts"))
+sys.path.insert(0, str(BUNDLE_ROOT / ".claude" / "skills" / "collab-config" / "scripts"))
 
 import session_governor as sg  # noqa: E402
 
-GOVERNOR = BUNDLE_ROOT / "scripts" / "session_governor.py"
+GOVERNOR = BUNDLE_ROOT / ".claude" / "skills" / "collab-config" / "scripts" / "session_governor.py"
 
 
 def turn(

@@ -18,11 +18,11 @@ import tempfile
 import unittest
 
 BUNDLE_ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(BUNDLE_ROOT / "scripts"))
+sys.path.insert(0, str(BUNDLE_ROOT / ".claude" / "skills" / "collab-config" / "scripts"))
 
 import configure_session_governor as csg  # noqa: E402
 
-CONFIGURATOR = BUNDLE_ROOT / "scripts" / "configure_session_governor.py"
+CONFIGURATOR = BUNDLE_ROOT / ".claude" / "skills" / "collab-config" / "scripts" / "configure_session_governor.py"
 
 
 def _read(path):

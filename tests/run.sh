@@ -842,6 +842,151 @@ test_test_first_contract_is_stated_everywhere() {
   fi
 }
 
+# Slash access ships as skills, because a skill is invocable as /<name> and
+# already flows through install.sh, doctor.sh, and package.sh. Both live in
+# both trees: a user may be sitting in Codex rather than Claude.
+test_slash_skills_exist_in_both_environments() {
+  local missing=""
+  local name
+  local tree
+
+  for tree in .claude .agents; do
+    for name in collab-config session-handoff; do
+      local skill="$bundle_root/$tree/skills/$name/SKILL.md"
+      if [ ! -f "$skill" ]; then
+        missing="$missing $tree/$name(absent)"
+        continue
+      fi
+      head -1 "$skill" | grep -q '^---$' ||
+        missing="$missing $tree/$name(frontmatter)"
+      grep -q "^name: $name$" "$skill" || missing="$missing $tree/$name(name)"
+      grep -q '^description: ' "$skill" ||
+        missing="$missing $tree/$name(description)"
+    done
+  done
+
+  # Codex skills carry an interface file so they surface in that environment.
+  for name in collab-config session-handoff; do
+    [ -f "$bundle_root/.agents/skills/$name/agents/openai.yaml" ] ||
+      missing="$missing $name(openai.yaml)"
+  done
+
+  if [ -z "$missing" ]; then
+    pass "slash skills exist in both environments with valid frontmatter"
+  else
+    fail "slash skills exist in both environments:$missing"
+  fi
+}
+
+# One editor for the whole configuration surface, not one per feature.
+test_collab_config_covers_every_settings_group() {
+  local missing=""
+  local tree
+  local group
+
+  for tree in .claude .agents; do
+    local skill="$bundle_root/$tree/skills/collab-config/SKILL.md"
+    if [ ! -f "$skill" ]; then
+      missing="$missing $tree(absent)"
+      continue
+    fi
+    for group in providers billing testPolicy peerAudit deliberation session; do
+      grep -q "$group" "$skill" || missing="$missing $tree/$group"
+    done
+    grep -q 'configure_session_governor.py' "$skill" ||
+      missing="$missing $tree(governor)"
+    grep -qi 'never activates\|does not activate\|no action' "$skill" ||
+      missing="$missing $tree(inert)"
+  done
+
+  if [ -z "$missing" ]; then
+    pass "collab-config covers every settings group in both environments"
+  else
+    fail "collab-config covers every settings group:$missing"
+  fi
+}
+
+# The governor instruments Claude Code transcripts and hooks. Whether Codex
+# exposes an equivalent has not been confirmed, so the Codex-side skill must
+# say so rather than implying parity.
+test_codex_side_states_the_governor_limitation() {
+  local skill="$bundle_root/.agents/skills/collab-config/SKILL.md"
+
+  if [ -f "$skill" ] &&
+    grep -qi 'Claude Code' "$skill" &&
+    grep -qi 'not confirmed\|unconfirmed\|does not instrument' "$skill"; then
+    pass "Codex-side config states the governor's confirmed scope"
+  else
+    fail "Codex-side config states the governor's confirmed scope"
+  fi
+}
+
+# The handoff skill must write the artifact the delegation runner validates, so
+# a cost-driven handoff and a delegated one are interchangeable.
+test_session_handoff_skill_matches_the_backlog_contract() {
+  local missing=""
+  local marker
+  local tree
+  local skill
+
+  for tree in .claude .agents; do
+    skill="$bundle_root/$tree/skills/session-handoff/SKILL.md"
+    if [ ! -f "$skill" ]; then
+      missing="$missing $tree(absent)"
+      continue
+    fi
+    for marker in \
+      "plans/agent-handoffs/" \
+      "Status:" \
+      "Next owner:" \
+      "## Codex queue" \
+      "## Claude queue" \
+      "## Codex return queue" \
+      "## Resume instructions" \
+      "### Exact next prompt"; do
+      grep -Fq "$marker" "$skill" || missing="$missing $tree[$marker]"
+    done
+  done
+
+  if [ -z "$missing" ]; then
+    pass "session-handoff skill writes the validated backlog contract"
+  else
+    fail "session-handoff skill writes the validated backlog contract:$missing"
+  fi
+}
+
+
+# Test-first is the default, not a mandate: a shared tool cannot impose a
+# workflow on every repository that installs it.
+test_test_policy_is_configurable() {
+  local missing=""
+
+  grep -q 'testPolicy' "$bundle_root/preferences.example.json" ||
+    missing="$missing preferences.example.json"
+  grep -q 'testPolicy' \
+    "$bundle_root/.claude/skills/codex-implementation/SKILL.md" ||
+    missing="$missing codex-implementation"
+  # Same three-state vocabulary as the existing peerAudit policy.
+  grep -qi 'required' "$bundle_root/preferences.example.json" ||
+    missing="$missing required-state"
+
+  if [ -z "$missing" ]; then
+    pass "test-first policy is configurable with a documented default"
+  else
+    fail "test-first policy is configurable with a documented default:$missing"
+  fi
+}
+
+test_bootstrap_offers_the_session_governor() {
+  if grep -q 'session-governor' "$bundle_root/bootstrap.sh" &&
+    grep -q 'configure_session_governor.py' "$bundle_root/bootstrap.sh" &&
+    "$bundle_root/bootstrap.sh" --help 2>&1 | grep -q 'session-governor'; then
+    pass "bootstrap offers the session governor explicitly"
+  else
+    fail "bootstrap offers the session governor explicitly"
+  fi
+}
+
 test_session_governor_suite() {
   # No -t: tests/ is not an importable package, and the start directory becomes
   # the top level. This matches review-hooks/tests/run.sh.
@@ -880,7 +1025,7 @@ test_governor_configurator_preserves_foreign_settings() {
 }
 JSON
 
-  python3 "$bundle_root/scripts/configure_session_governor.py" \
+  python3 "$bundle_root/.claude/skills/collab-config/scripts/configure_session_governor.py" \
     --settings "$settings" --enable --events UserPromptSubmit,PreCompact \
     --billing plan >/dev/null 2>&1 || status=1
 
@@ -907,7 +1052,7 @@ test_governor_configurator_refuses_to_guess() {
   printf '%s\n' '{"theme":"dark"}' > "$settings"
 
   # No action flag and no TTY: it must refuse rather than pick an action.
-  if ! python3 "$bundle_root/scripts/configure_session_governor.py" \
+  if ! python3 "$bundle_root/.claude/skills/collab-config/scripts/configure_session_governor.py" \
     --settings "$settings" >/dev/null 2>&1 &&
     grep -Fq '"theme":"dark"' "$settings"; then
     pass "governor configurator refuses to act without an explicit choice"
@@ -928,7 +1073,7 @@ test_session_governor_is_conservative() {
     printf '%s\n' "{\"type\":\"assistant\",\"isSidechain\":false,\"timestamp\":\"2026-08-04T02:00:00.000Z\",\"message\":{\"model\":\"claude-opus-5\",\"content\":[{\"type\":\"tool_use\",\"name\":\"Read\",\"input\":{\"file_path\":\"same.py\"}}],\"usage\":{\"input_tokens\":1,\"output_tokens\":10,\"cache_read_input_tokens\":17078,\"cache_creation_input_tokens\":174070,\"cache_creation\":{\"ephemeral_5m_input_tokens\":174070,\"ephemeral_1h_input_tokens\":0}}}}" >> "$transcript"
   done
 
-  out="$(python3 "$bundle_root/scripts/session_governor.py" \
+  out="$(python3 "$bundle_root/.claude/skills/collab-config/scripts/session_governor.py" \
     --transcript "$transcript" --billing api 2>&1)"
 
   if [ "$?" -eq 0 ] &&
@@ -1025,6 +1170,12 @@ test_dependency_install_is_explicit_and_dry_runnable
 test_missing_model_clis_are_manual_capabilities
 test_deliberation_preferences_and_alerts_stay_scoped
 test_test_first_contract_is_stated_everywhere
+test_test_policy_is_configurable
+test_slash_skills_exist_in_both_environments
+test_collab_config_covers_every_settings_group
+test_codex_side_states_the_governor_limitation
+test_session_handoff_skill_matches_the_backlog_contract
+test_bootstrap_offers_the_session_governor
 test_session_governor_suite
 test_session_governor_configurator_suite
 test_session_governor_is_conservative

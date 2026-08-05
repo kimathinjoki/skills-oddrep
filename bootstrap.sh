@@ -8,6 +8,7 @@ Usage:
   ./bootstrap.sh [--repo PATH] [--activate] [--profile NAME|PATH]
                  [--force-skills] [--force-hooks] [--replace-hooks-path]
                  [--claude-alert ask|enable|skip] [--install-deps]
+                 [--session-governor ask|enable|skip]
                  [--deps-dry-run] [--dependency-package-manager NAME]
 
 The bootstrap always diagnoses first, installs from this directory, and
@@ -18,6 +19,9 @@ System packages remain unchanged unless --install-deps is supplied. Model CLIs,
 GitHub authentication, and credentials are always operator-managed.
 In an interactive terminal it asks whether to enable Claude Code's user-level
 completion bell. Automation can choose with --claude-alert.
+It also offers the session cost governor, which reports what a session has cost
+and recommends a handoff before it grows expensive. Automation can choose with
+--session-governor. Neither consumes model quota.
 EOF
 }
 
@@ -29,6 +33,7 @@ force_skills=0
 force_hooks=0
 replace_hooks_path=0
 claude_alert="ask"
+session_governor="ask"
 install_deps=0
 deps_dry_run=0
 dependency_package_manager=""
@@ -76,6 +81,14 @@ while [ "$#" -gt 0 ]; do
       claude_alert="$2"
       shift 2
       ;;
+    --session-governor)
+      [ "$#" -ge 2 ] || {
+        usage >&2
+        exit 2
+      }
+      session_governor="$2"
+      shift 2
+      ;;
     --install-deps)
       install_deps=1
       shift
@@ -109,6 +122,14 @@ case "$claude_alert" in
   ask | enable | skip) ;;
   *)
     echo "[bootstrap] --claude-alert must be ask, enable, or skip" >&2
+    exit 2
+    ;;
+esac
+
+case "$session_governor" in
+  ask | enable | skip) ;;
+  *)
+    echo "[bootstrap] --session-governor must be ask, enable, or skip" >&2
     exit 2
     ;;
 esac
@@ -174,6 +195,33 @@ if [ "$claude_alert" = "enable" ]; then
   python3 "$bundle_root/scripts/configure-claude-alert.py"
 else
   echo "[bootstrap] Claude completion alert left unchanged"
+fi
+
+if [ "$session_governor" = "ask" ]; then
+  if [ -t 0 ] && [ -t 1 ]; then
+    echo ""
+    echo "[bootstrap] The session cost governor reports what a Claude Code session"
+    echo "[bootstrap] has cost in cache rebuilds and context, and recommends a handoff"
+    echo "[bootstrap] once a session is both expensive and off-task. It consumes no"
+    echo "[bootstrap] model quota and never blocks a turn."
+    read -r -p "Configure the session cost governor now? [y/N] " governor_reply
+    case "$governor_reply" in
+      y | Y | yes | YES) session_governor="enable" ;;
+      *) session_governor="skip" ;;
+    esac
+  else
+    echo "[bootstrap] non-interactive run: session governor left unconfigured"
+    session_governor="skip"
+  fi
+fi
+if [ "$session_governor" = "enable" ]; then
+  # Hand off to the governor's own guided menu rather than choosing scope,
+  # events, or billing mode on the operator's behalf.
+  python3 "$bundle_root/.claude/skills/collab-config/scripts/configure_session_governor.py" \
+    --project-root "$repo_root"
+else
+  echo "[bootstrap] session governor left unconfigured; run it later with:"
+  echo "[bootstrap]   python3 $bundle_root/.claude/skills/collab-config/scripts/configure_session_governor.py"
 fi
 
 echo "[bootstrap] final diagnosis"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Session Handoff"
+  short_description: "Write a resumable handoff and stop"
+  default_prompt: "Use $session-handoff to record the current state in the durable backlog and hand off to a fresh session."

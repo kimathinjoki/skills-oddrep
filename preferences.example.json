@@ -16,5 +16,15 @@
   },
   "peerAudit": {
     "policy": "offer"
+  },
+  "testPolicy": {
+    "policy": "required"
+  },
+  "session": {
+    "maxCacheRebuilds": 8,
+    "maxContextTokens": 200000,
+    "maxCostUsd": 8.0,
+    "driftThreshold": 0.6,
+    "minTurnsBeforeDrift": 6
   }
 }

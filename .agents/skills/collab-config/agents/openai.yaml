@@ -1,0 +1,4 @@
+interface:
+  display_name: "Configure Collaboration"
+  short_description: "View or change bundle configuration"
+  default_prompt: "Use $collab-config to show how this bundle is configured and change the settings I name."
