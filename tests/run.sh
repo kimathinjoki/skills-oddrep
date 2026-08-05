@@ -1045,6 +1045,86 @@ test_resolve_config_suite() {
   fi
 }
 
+# Operator-local state must not ride along in a published artifact. A
+# settings file inside the archive reads as shipped bundle policy even though
+# install.sh never applies one, and review evidence can quote the diff it
+# reviewed.
+test_release_archives_exclude_local_state() {
+  local work="$test_root/hygiene"
+  mkdir -p "$work"
+
+  # Copy the bundle inputs without the committed archives, so the build below
+  # writes into the throwaway copy and never touches the real ones.
+  (
+    cd "$bundle_root" &&
+      tar -cf - \
+        --exclude=codex-claude-skills.tar.gz \
+        --exclude=codex-claude-skills.zip \
+        --exclude=.git \
+        .
+  ) | (cd "$work" && tar -xf -) || {
+    fail "release archives exclude operator-local state (fixture copy failed)"
+    return
+  }
+
+  printf '{"hooks":{}}\n' > "$work/.claude/settings.json"
+  printf '{"hooks":{}}\n' > "$work/.claude/settings.local.json"
+  mkdir -p "$work/ai-reviews/runs/fixture"
+  printf 'local evidence\n' > "$work/ai-reviews/runs/fixture/report.md"
+
+  if ! "$work/package.sh" >/dev/null 2>&1; then
+    fail "release archives exclude operator-local state (build failed)"
+    return
+  fi
+
+  local leaked=""
+  local listing
+  listing="$(tar -tzf "$work/codex-claude-skills.tar.gz" 2>/dev/null)"
+  printf '%s\n' "$listing" | grep -q 'settings\.json' &&
+    leaked="$leaked tar:settings.json"
+  printf '%s\n' "$listing" | grep -q 'settings\.local\.json' &&
+    leaked="$leaked tar:settings.local.json"
+  printf '%s\n' "$listing" | grep -q 'ai-reviews' &&
+    leaked="$leaked tar:ai-reviews"
+
+  listing="$(python3 -m zipfile -l "$work/codex-claude-skills.zip" 2>/dev/null)"
+  printf '%s\n' "$listing" | grep -q 'settings\.json' &&
+    leaked="$leaked zip:settings.json"
+  printf '%s\n' "$listing" | grep -q 'ai-reviews' &&
+    leaked="$leaked zip:ai-reviews"
+
+  # The build must still have produced a real bundle, or excluding everything
+  # would pass this test trivially.
+  printf '%s\n' "$listing" | grep -q 'skills/collab-config/SKILL.md' ||
+    leaked="$leaked zip:bundle-missing"
+
+  if [ -z "$leaked" ]; then
+    pass "release archives exclude operator-local state"
+  else
+    fail "release archives leak operator-local state:$leaked"
+  fi
+}
+
+test_gitignore_covers_operator_local_state() {
+  local missing=""
+  local path
+
+  for path in \
+    .claude/settings.json \
+    .claude/settings.local.json \
+    .agents/settings.json \
+    ai-reviews/runs/x/report.md; do
+    git -C "$bundle_root" check-ignore -q "$path" ||
+      missing="$missing $path"
+  done
+
+  if [ -z "$missing" ]; then
+    pass "gitignore covers operator-local state"
+  else
+    fail "gitignore does not cover:$missing"
+  fi
+}
+
 test_skill_alias_suite() {
   if python3 -m unittest discover -s "$bundle_root/tests" \
     -p 'test_skill_aliases.py' >/dev/null 2>&1; then
@@ -1270,6 +1350,8 @@ test_session_governor_suite
 test_session_governor_configurator_suite
 test_resolve_config_suite
 test_skill_alias_suite
+test_release_archives_exclude_local_state
+test_gitignore_covers_operator_local_state
 test_example_preferences_resolve
 test_collab_config_scripts_stay_synced
 test_session_governor_is_conservative

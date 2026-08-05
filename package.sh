@@ -61,6 +61,18 @@ cp \
 # Local Python runs may leave bytecode caches; they never belong in a release.
 find "$expected_root" \( -name __pycache__ -o -name '*.pyc' \) -exec rm -rf {} +
 
+# The copy above takes .claude and .agents wholesale, which would sweep in any
+# harness settings the operator enabled here. install.sh never applies a
+# settings file, so shipping one cannot configure a downloader -- it only reads
+# as bundle policy to anyone who opens the archive. Named explicitly rather
+# than matched by pattern, so a legitimate settings fixture added later is not
+# silently dropped from a release.
+rm -f \
+  "$expected_root/.claude/settings.json" \
+  "$expected_root/.claude/settings.local.json" \
+  "$expected_root/.agents/settings.json" \
+  "$expected_root/.agents/settings.local.json"
+
 tar_path="$bundle_root/codex-claude-skills.tar.gz"
 zip_path="$bundle_root/codex-claude-skills.zip"
 

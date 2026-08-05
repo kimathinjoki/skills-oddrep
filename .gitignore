@@ -1,2 +1,23 @@
 __pycache__/
 *.pyc
+
+# Operator-local state. None of this is bundle policy, and all of it is easy to
+# commit by accident with `git add -A`.
+#
+# Harness settings are deliberately ignored even at "project" scope. install.sh
+# copies only .claude/skills/* and .agents/skills/*, so a settings file here
+# reaches nobody who installs the bundle while still reading like shipped
+# policy to anyone browsing the repository. Enable hooks per machine instead:
+#   python3 .claude/skills/collab-config/scripts/configure_session_governor.py
+#
+# Do not rely on a personal ~/.config/git/ignore for these. That rule does not
+# travel with a clone, so a contributor on another machine would commit them.
+.claude/settings.json
+.claude/settings.local.json
+.agents/settings.json
+.agents/settings.local.json
+
+# Review evidence quotes the diff it reviewed, so it must never be published
+# from the bundle's own repository. review-hooks/README.md already tells
+# consuming repositories to ignore this path.
+ai-reviews/
