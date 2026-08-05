@@ -39,11 +39,25 @@ transcripts:
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import os
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime
+
+# Confirmed against the settings.json schema: hook stdin carries session_id,
+# tool_name, tool_input, and tool_response. A transcript path is NOT part of
+# that payload, so the transcript is located from session_id instead.
+#
+# The projects root is documented indirectly but unambiguously: the
+# autoMemoryDirectory setting defaults to
+# ~/.claude/projects/<sanitized-cwd>/memory/. The sanitisation rule itself is
+# not documented, so it is not reconstructed — the session file is found by
+# searching one level down for <session_id>.jsonl.
+DEFAULT_PROJECTS_ROOT = os.path.join(
+    os.path.expanduser("~"), ".claude", "projects"
+)
 
 # Cache multipliers are uniform across models: reads bill at 0.1x the model's
 # input rate, 5-minute-TTL writes at 1.25x, 1-hour-TTL writes at 2x.
@@ -453,6 +467,75 @@ def render_text(signals: Signals, recommend, reasons, billing) -> str:
     return "\n".join(lines)
 
 
+def resolve_transcript(hook_input, projects_root=None):
+    """Locate the transcript for a hook payload, or return None.
+
+    Prefers an explicit path if a payload ever supplies one — honouring it costs
+    nothing and cannot mislead — and otherwise searches one level below the
+    projects root for <session_id>.jsonl.
+    """
+    if projects_root is None:
+        projects_root = DEFAULT_PROJECTS_ROOT
+    if not isinstance(hook_input, dict):
+        return None
+
+    explicit = hook_input.get("transcript_path")
+    if isinstance(explicit, str) and explicit and os.path.isfile(explicit):
+        return explicit
+
+    session_id = hook_input.get("session_id")
+    if not isinstance(session_id, str) or not session_id:
+        return None
+    # A session id is an identifier, never a path fragment. Reject anything
+    # that could climb out of the projects root.
+    if os.sep in session_id or "/" in session_id or session_id in (".", ".."):
+        return None
+
+    pattern = os.path.join(projects_root, "*", "%s.jsonl" % session_id)
+    for candidate in sorted(glob.glob(pattern)):
+        if os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+def run_hook(args, config):
+    """Hook entry point. Always prints one JSON object and always exits 0.
+
+    A cost detector must not be able to block a turn, so there is no path here
+    that returns non-zero or emits malformed output.
+    """
+    payload = {}
+    try:
+        raw = sys.stdin.read()
+    except (OSError, UnicodeDecodeError):
+        raw = ""
+    try:
+        hook_input = json.loads(raw) if raw.strip() else {}
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        hook_input = {}
+
+    transcript = resolve_transcript(hook_input, args.projects_root)
+    if transcript:
+        turns, title = load_turns(transcript)
+        signals = compute(turns, title, today=args.today)
+        recommend, reasons = decide(signals, config, args.billing)
+        if recommend:
+            payload = {
+                # hookEventName is required by the settings schema; echo the
+                # event this invocation was configured for.
+                "hookSpecificOutput": {
+                    "hookEventName": args.hook,
+                    "additionalContext": render_text(
+                        signals, recommend, reasons, args.billing
+                    ),
+                },
+                "suppressOutput": True,
+            }
+
+    print(json.dumps(payload, indent=2, sort_keys=True))
+    return 0
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="session-governor",
@@ -463,7 +546,21 @@ def build_parser():
         ),
     )
     parser.add_argument(
-        "--transcript", required=True, help="session transcript .jsonl path"
+        "--transcript", help="session transcript .jsonl path"
+    )
+    parser.add_argument(
+        "--hook",
+        metavar="EVENT",
+        help=(
+            "run as a Claude Code hook for EVENT (for example UserPromptSubmit "
+            "or PreCompact): read the hook payload on stdin, locate the "
+            "transcript from its session_id, and emit hookSpecificOutput"
+        ),
+    )
+    parser.add_argument(
+        "--projects-root",
+        default=DEFAULT_PROJECTS_ROOT,
+        help="root holding per-project transcript directories",
     )
     parser.add_argument(
         "--billing",
@@ -499,6 +596,12 @@ def main(argv=None):
         value = getattr(args, flag, None)
         if value is not None:
             config[key] = value
+
+    if args.hook:
+        return run_hook(args, config)
+
+    if not args.transcript:
+        build_parser().error("either --transcript or --hook EVENT is required")
 
     turns, title = load_turns(args.transcript)
     signals = compute(turns, title, today=args.today)

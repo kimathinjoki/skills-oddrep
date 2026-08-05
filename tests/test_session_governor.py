@@ -300,5 +300,178 @@ class CommandLine(unittest.TestCase):
         self.assertNotIn("RECOMMEND HANDOFF", result.stdout)
 
 
+class TranscriptResolution(unittest.TestCase):
+    """The hook payload is confirmed to carry session_id, tool_name, tool_input,
+    and tool_response. It does NOT document a transcript path, so the transcript
+    is located from session_id under the projects root instead of assumed."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(
+            lambda: __import__("shutil").rmtree(self.root, ignore_errors=True)
+        )
+
+    def _seed(self, slug, session_id):
+        project = pathlib.Path(self.root) / slug
+        project.mkdir(parents=True, exist_ok=True)
+        target = project / f"{session_id}.jsonl"
+        target.write_text(json.dumps(turn()) + "\n", encoding="utf-8")
+        return str(target)
+
+    def test_session_id_is_resolved_under_the_projects_root(self):
+        expected = self._seed("-Users-someone-code-myrepo", "abc-123")
+        found = sg.resolve_transcript({"session_id": "abc-123"}, self.root)
+        self.assertEqual(found, expected)
+
+    def test_explicit_path_is_preferred_when_supplied(self):
+        # Not documented today, but if a future payload supplies it, use it
+        # rather than searching. Honouring it costs nothing and cannot mislead.
+        direct = self._seed("-Users-someone-code-other", "zzz-999")
+        self._seed("-Users-someone-code-myrepo", "abc-123")
+        found = sg.resolve_transcript(
+            {"session_id": "abc-123", "transcript_path": direct}, self.root
+        )
+        self.assertEqual(found, direct)
+
+    def test_unknown_session_resolves_to_nothing(self):
+        self._seed("-Users-someone-code-myrepo", "abc-123")
+        self.assertIsNone(
+            sg.resolve_transcript({"session_id": "not-here"}, self.root)
+        )
+
+    def test_missing_session_id_resolves_to_nothing(self):
+        self.assertIsNone(sg.resolve_transcript({}, self.root))
+
+    def test_absent_projects_root_resolves_to_nothing(self):
+        self.assertIsNone(
+            sg.resolve_transcript(
+                {"session_id": "abc-123"}, "/nonexistent/projects/root"
+            )
+        )
+
+    def test_session_id_is_not_used_as_a_path_fragment(self):
+        # A session_id containing path separators must not escape the root.
+        self._seed("-Users-someone-code-myrepo", "abc-123")
+        self.assertIsNone(
+            sg.resolve_transcript(
+                {"session_id": "../../etc/passwd"}, self.root
+            )
+        )
+
+
+class HookMode(unittest.TestCase):
+    """Hook contract: exit 0 always, and inject via hookSpecificOutput with a
+    hookEventName, which the settings schema requires."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(
+            lambda: __import__("shutil").rmtree(self.root, ignore_errors=True)
+        )
+
+    def _seed_session(self, session_id, records):
+        project = pathlib.Path(self.root) / "-project"
+        project.mkdir(parents=True, exist_ok=True)
+        target = project / f"{session_id}.jsonl"
+        with target.open("w", encoding="utf-8") as handle:
+            for record in records:
+                handle.write(json.dumps(record) + "\n")
+
+    def _run_hook(self, payload, *extra):
+        return subprocess.run(
+            [
+                sys.executable,
+                str(GOVERNOR),
+                "--hook",
+                "UserPromptSubmit",
+                "--projects-root",
+                self.root,
+                *extra,
+            ],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def _drifted_expensive(self):
+        early = [
+            turn(paths=["a.py"], read=17_078, write5m=174_070) for _ in range(6)
+        ]
+        late = [
+            turn(paths=["z.py"], read=17_078, write5m=174_070) for _ in range(6)
+        ]
+        return early + late
+
+    def test_recommendation_is_injected_with_the_event_name(self):
+        self._seed_session("s1", self._drifted_expensive())
+        result = self._run_hook({"session_id": "s1"}, "--billing", "api")
+        self.assertEqual(result.returncode, 0)
+        payload = json.loads(result.stdout)
+        specific = payload["hookSpecificOutput"]
+        self.assertEqual(specific["hookEventName"], "UserPromptSubmit")
+        self.assertIn("additionalContext", specific)
+        self.assertIn("handoff", specific["additionalContext"].lower())
+
+    def test_event_name_echoes_the_requested_event(self):
+        self._seed_session("s1", self._drifted_expensive())
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(GOVERNOR),
+                "--hook",
+                "PreCompact",
+                "--projects-root",
+                self.root,
+                "--billing",
+                "api",
+            ],
+            input=json.dumps({"session_id": "s1"}),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        payload = json.loads(result.stdout)
+        self.assertEqual(
+            payload["hookSpecificOutput"]["hookEventName"], "PreCompact"
+        )
+
+    def test_quiet_session_injects_nothing(self):
+        self._seed_session("s2", [turn(paths=["a.py"]) for _ in range(12)])
+        result = self._run_hook({"session_id": "s2"}, "--billing", "api")
+        self.assertEqual(result.returncode, 0)
+        payload = json.loads(result.stdout or "{}")
+        self.assertNotIn("hookSpecificOutput", payload)
+
+    def test_malformed_stdin_exits_zero_and_injects_nothing(self):
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(GOVERNOR),
+                "--hook",
+                "UserPromptSubmit",
+                "--projects-root",
+                self.root,
+            ],
+            input="this is not json",
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0)
+        self.assertNotIn("hookSpecificOutput", result.stdout)
+
+    def test_unresolvable_transcript_exits_zero_and_injects_nothing(self):
+        result = self._run_hook({"session_id": "missing"})
+        self.assertEqual(result.returncode, 0)
+        self.assertNotIn("hookSpecificOutput", result.stdout)
+
+    def test_hook_output_is_always_valid_json(self):
+        self._seed_session("s2", [turn(paths=["a.py"]) for _ in range(12)])
+        for payload in ({"session_id": "s2"}, {"session_id": "gone"}, {}):
+            result = self._run_hook(payload)
+            json.loads(result.stdout)  # raises if not valid JSON
+
+
 if __name__ == "__main__":
     unittest.main()
