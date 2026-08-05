@@ -123,8 +123,10 @@ AI_REVIEW_MAX_PRIOR_REPORT_BYTES=12000
 AI_REVIEW_MAX_OUTPUT_BYTES=30000
 AI_REVIEW_MAX_BUDGET_USD=2.00
 AI_REVIEW_MODEL='claude-sonnet-5'
+AI_REVIEW_BILLING_MODE=unknown
 AI_REVIEW_ROLLING_SPEND_LIMIT_USD=10.00
 AI_REVIEW_ROLLING_SPEND_WINDOW_HOURS=24
+AI_REVIEW_ROLLING_CALL_LIMIT=0
 ```
 
 `AI_REVIEW_TOTAL_TIMEOUT` covers the whole run: prompt creation, every attempt, parsing, and
@@ -132,8 +134,48 @@ cleanup. `AI_REVIEW_MAX_BUDGET_USD` is also run-wide; attempt caps sum to it. `A
 is required before a paid attempt starts — a run never inherits the operator's interactive CLI
 default. The rolling limit bounds paid spend across runs inside the window; set `0` to disable.
 
+### Billing mode
+
+`AI_REVIEW_CREDENTIAL_SCOPE` answers *whose account pays*. `AI_REVIEW_BILLING_MODE` answers *what
+the unit is*, and the two are independent: personal with an API key is personal dollars, personal
+on a subscription is personal quota.
+
+| Concern | `api` | `plan` |
+| --- | --- | --- |
+| Ledger amount column | `actual_usd` — money that left the account | `notional_usd` — an API-equivalent figure, shown for scale |
+| Enforceable window limit | `AI_REVIEW_ROLLING_SPEND_LIMIT_USD` | `AI_REVIEW_ROLLING_CALL_LIMIT` |
+| The other limit | `AI_REVIEW_ROLLING_CALL_LIMIT` must be `0` | `AI_REVIEW_ROLLING_SPEND_LIMIT_USD` must be `0` |
+| `AI_REVIEW_MAX_BUDGET_USD` | hard per-run cap | retained as a runaway guard; the figure is notional |
+| Refusal reason code | `spend_limit` | `quota_window` |
+
+Setting the limit that the declared mode cannot enforce is a validation error naming both keys, not
+a silently ignored value — an operator who set a cap believes they have one. Under a plan the
+dollar figure is still recorded, because "$47 equivalent" reads faster than "94M cache-read
+tokens", but it is inert: it sets no threshold and blocks no run, and it appears in evidence as
+`notional_usd` so that no reader mistakes it for an amount charged.
+
+`unknown` is the default and **fails closed on the paid path**: any run that would consume a model
+call refuses until the mode is declared, exactly as an unnamed `AI_REVIEW_MODEL` and un-opted
+personal quota already do. The mode is never inferred. A present `ANTHROPIC_API_KEY` suggests API
+billing and an OAuth session suggests a plan, but guessing wrong is expensive in both directions —
+a phantom block under a plan, an unbounded real bill under an API key.
+
 The generic profile keeps AI review disabled. Enable it only after adapting repository naming, path
-classification, sensitive-path rules, budgets, and credential ownership.
+classification, sensitive-path rules, budgets, credential ownership, and billing mode.
+
+### Upgrading an existing install
+
+`AI_REVIEW_BILLING_MODE` defaults to `unknown`, and `unknown` refuses on the paid path. An existing
+profile that omits the key keeps every deterministic hook working, and its AI review begins
+refusing with reason code `billing_mode_undeclared` until a mode is declared. This is deliberate:
+the mode decides which limit is enforceable, so running without it means running with no
+enforceable limit at all. Add one line to `.review-hooks.conf`:
+
+```bash
+AI_REVIEW_BILLING_MODE=api   # or: plan
+```
+
+Version 1 profiles are subject to the same requirement.
 
 ### Migrating from version 1
 
@@ -242,6 +284,26 @@ The skip writes its own evidence run.
 Review reports, evidence, cache, and the spend ledger are written to `ai-reviews/`. Add that
 directory to the target repository's ignore rules unless the repository deliberately versions
 review evidence.
+
+### Reclaiming the evidence store
+
+`ai-reviews/` grows on every invocation, refusals included, and the spend ledger is re-read whole
+on every reservation. Three commands inspect and reclaim it:
+
+```bash
+.review-hooks/bin/review-gate cache stats     # what the store holds
+.review-hooks/bin/review-gate cache explain   # what retains each run
+.review-hooks/bin/review-gate cache prune     # report; add --yes to apply
+```
+
+Reclamation is reachability-based. A run directory is retained when any entry under `cache/`,
+`state/`, or `acks/` names a report inside it — those three stores re-digest their report and
+discard themselves if it disappears, so deleting a referenced run makes the gate buy that review
+again. `latest.md` is a rendered copy that nothing reads back, so it retains nothing.
+
+`prune` reports and exits unless given `--yes`. If any pointer file is unreadable, reachability is
+unknown and it refuses outright rather than guessing. Ledger compaction drops only entries beyond
+twice `AI_REVIEW_ROLLING_SPEND_WINDOW_HOURS`, which cannot change a spend total inside the window.
 
 ## Deactivate
 

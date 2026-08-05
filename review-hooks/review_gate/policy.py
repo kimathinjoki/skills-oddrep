@@ -43,6 +43,8 @@ class Policy:
     max_budget_usd: float
     rolling_spend_limit_usd: float
     rolling_spend_window_hours: int
+    billing_mode: str
+    rolling_call_limit: int
     model: str
     backend: str
     credential_scope: str
@@ -95,6 +97,15 @@ def _positive_int(environ, key, default):
     return int(raw)
 
 
+def _non_negative_int(environ, key, default):
+    raw = _env(environ, key, default)
+    if not re.fullmatch(r"(0|[1-9][0-9]*)", str(raw)):
+        raise PolicyError(
+            "%s must be a non-negative integer, got %r" % (key, raw)
+        )
+    return int(raw)
+
+
 def _non_negative_number(environ, key, default):
     raw = _env(environ, key, default)
     try:
@@ -137,6 +148,43 @@ def load_policy(environ=None):
         raise PolicyError(
             "AI_REVIEW_CREDENTIAL_SCOPE must be personal or ci, got %r"
             % credential_scope
+        )
+
+    # `credential_scope` says whose account pays; `billing_mode` says what
+    # the unit is. Never inferred: a present API key suggests api billing
+    # and an OAuth session suggests a plan, but guessing wrong costs money
+    # in both directions — a phantom block under a plan, an unbounded real
+    # bill under an API key. `unknown` is the default and fails closed on
+    # the paid path.
+    billing_mode = _env(environ, "AI_REVIEW_BILLING_MODE", "unknown")
+    if billing_mode not in ("api", "plan", "unknown"):
+        raise PolicyError(
+            "AI_REVIEW_BILLING_MODE must be api, plan, or unknown, got %r"
+            % billing_mode
+        )
+
+    rolling_spend_limit = _non_negative_number(
+        environ, "AI_REVIEW_ROLLING_SPEND_LIMIT_USD", "0"
+    )
+    rolling_call_limit = _non_negative_int(
+        environ, "AI_REVIEW_ROLLING_CALL_LIMIT", "0"
+    )
+
+    # Each mode enforces one unit. A limit denominated in the other unit is
+    # a validation error naming both keys, never a silently ignored value:
+    # an operator who set a cap believes they have one.
+    if billing_mode == "plan" and rolling_spend_limit > 0:
+        raise PolicyError(
+            "AI_REVIEW_ROLLING_SPEND_LIMIT_USD=%s cannot be enforced under "
+            "AI_REVIEW_BILLING_MODE=plan, where dollars are notional; "
+            "use AI_REVIEW_ROLLING_CALL_LIMIT to bound a plan's window"
+            % rolling_spend_limit
+        )
+    if billing_mode == "api" and rolling_call_limit > 0:
+        raise PolicyError(
+            "AI_REVIEW_ROLLING_CALL_LIMIT=%d applies only under "
+            "AI_REVIEW_BILLING_MODE=plan; under api billing use "
+            "AI_REVIEW_ROLLING_SPEND_LIMIT_USD" % rolling_call_limit
         )
 
     if profile_version == 1:
@@ -228,12 +276,12 @@ def load_policy(environ=None):
             environ, "AI_REVIEW_MAX_OUTPUT_BYTES", "30000"
         ),
         max_budget_usd=max_budget,
-        rolling_spend_limit_usd=_non_negative_number(
-            environ, "AI_REVIEW_ROLLING_SPEND_LIMIT_USD", "0"
-        ),
+        rolling_spend_limit_usd=rolling_spend_limit,
         rolling_spend_window_hours=_positive_int(
             environ, "AI_REVIEW_ROLLING_SPEND_WINDOW_HOURS", "24"
         ),
+        billing_mode=billing_mode,
+        rolling_call_limit=rolling_call_limit,
         model=_env(environ, "AI_REVIEW_MODEL", ""),
         backend=backend,
         credential_scope=credential_scope,

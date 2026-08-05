@@ -40,7 +40,9 @@ class Gate:
         self.cache = store.DecisionCache(repo_root)
         self.legacy_cache = store.LegacyCache(repo_root)
         self.state = store.BranchState(repo_root)
-        self.ledger = store.SpendLedger(repo_root)
+        self.ledger = store.SpendLedger(
+            repo_root, notional=policy.billing_mode == "plan"
+        )
         self.acks = store.AckStore(repo_root)
 
     # ----- public commands -------------------------------------------------
@@ -475,6 +477,7 @@ class Gate:
             "prompt_template_version": policy.prompt_template_version,
             "reviewer_identity": identity,
             "credential_scope": policy.credential_scope,
+            "billing_mode": policy.billing_mode,
             "personal_opt_in": policy.allow_personal_quota,
             "total_timeout_seconds": policy.total_timeout,
             "kill_grace_seconds": policy.kill_grace,
@@ -507,6 +510,21 @@ class Gate:
                 "set AI_REVIEW_MODEL before a paid attempt can start"
             )
             return self._refuse(ev, target, base_record, "model_unnamed", detail)
+
+        # An undeclared billing mode fails closed on the paid path, exactly
+        # as an unnamed model and unopted personal quota do. The mode
+        # decides which limit is enforceable, so running without it means
+        # running with no enforceable limit at all.
+        if policy.billing_mode == "unknown":
+            detail = (
+                "AI_REVIEW_BILLING_MODE is unknown, so no spend or quota "
+                "limit is enforceable\n"
+                "declare AI_REVIEW_BILLING_MODE=api for per-token billing, "
+                "or =plan for a subscription"
+            )
+            return self._refuse(
+                ev, target, base_record, "billing_mode_undeclared", detail
+            )
 
         # The run deadline starts here, after policy and target
         # validation, and covers prompt creation, every attempt, parsing,
@@ -563,6 +581,29 @@ class Gate:
             / 10000
         )
         assigned_usd = round(attempt_cap * policy.max_attempts, 4)
+
+        # Under a plan the rolling limit is denominated in calls, not
+        # dollars: the dollar figure is notional, so enforcing it would
+        # refuse on spend that never happened. Policy validation
+        # guarantees the two limits are mutually exclusive, so the dollar
+        # reservation below cannot refuse under a plan.
+        if policy.billing_mode == "plan" and policy.rolling_call_limit > 0:
+            window_calls = self.ledger.window_calls(
+                policy.rolling_spend_window_hours
+            )
+            if window_calls + 1 > policy.rolling_call_limit:
+                detail = (
+                    "plan quota window is at %d of its %d allowed reviewer "
+                    "calls over %d hours; this run would exceed it"
+                    % (
+                        window_calls,
+                        policy.rolling_call_limit,
+                        policy.rolling_spend_window_hours,
+                    )
+                )
+                return self._refuse(
+                    ev, target, base_record, "quota_window", detail
+                )
 
         # Reserve the whole run's spend before any launch. A crash
         # mid-run can never leave paid spend unrecorded, and concurrent

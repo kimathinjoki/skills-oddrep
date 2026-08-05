@@ -177,8 +177,55 @@ class BranchState:
 
 
 class SpendLedger:
-    def __init__(self, repo_root):
+    """Rolling record of what each run was allowed to consume.
+
+    `notional` selects the unit the amount column means. Under API billing
+    the column is `actual_usd`: money that left the account. Under a plan
+    it is `notional_usd`: an API-equivalent figure shown for scale, which
+    charges nothing and bounds nothing. The key differs rather than a flag
+    beside a shared key so that a reader cannot mistake one for the other.
+    """
+
+    def __init__(self, repo_root, notional=False):
         self.path = os.path.join(out_dir(repo_root), "spend", "ledger.jsonl")
+        self.notional = notional
+
+    @property
+    def amount_key(self):
+        return "notional_usd" if self.notional else "actual_usd"
+
+    def window_calls(self, window_hours):
+        """Count distinct runs inside the window.
+
+        The enforceable unit under a plan. A run appears twice once it
+        settles, so runs are counted by id; lines without an id cannot be
+        attributed to a run and count as one call each.
+        """
+        cutoff = time.time() - window_hours * 3600
+        run_ids = set()
+        anonymous = 0
+        try:
+            with open(self.path, "r", encoding="utf-8") as handle:
+                for line in handle:
+                    try:
+                        entry = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(entry, dict):
+                        continue
+                    timestamp = entry.get("timestamp")
+                    if not isinstance(timestamp, (int, float)):
+                        continue
+                    if timestamp < cutoff:
+                        continue
+                    run_id = entry.get("run_id")
+                    if isinstance(run_id, str) and run_id:
+                        run_ids.add(run_id)
+                    else:
+                        anonymous += 1
+        except OSError:
+            return 0
+        return len(run_ids) + anonymous
 
     @staticmethod
     def _window_total(handle, window_hours, now):
@@ -207,7 +254,12 @@ class SpendLedger:
             # A non-finite number would poison the sum and make every
             # limit comparison false, disabling the gate; treat it as
             # absent and fall back conservatively.
+            # Either unit answers "how much did the window consume"; only
+            # one is ever present, so reading both keeps the total
+            # meaningful for display after a mode change.
             actual = entry.get("actual_usd")
+            if actual is None:
+                actual = entry.get("notional_usd")
             assigned = entry.get("assigned_usd")
             charge = None
             if isinstance(actual, (int, float)) and math.isfinite(actual):
@@ -246,7 +298,7 @@ class SpendLedger:
                     "timestamp": now,
                     "run_id": run_id,
                     "assigned_usd": assigned_usd,
-                    "actual_usd": None,
+                    self.amount_key: None,
                 }, sort_keys=True, allow_nan=False) + "\n")
                 handle.flush()
                 os.fsync(handle.fileno())
@@ -300,7 +352,7 @@ class SpendLedger:
                         "assigned_usd": assigned,
                         # round() before ceil kills binary-float fuzz
                         # (0.0375 * 10000 == 375.00000000000006).
-                        "actual_usd": math.ceil(
+                        self.amount_key: math.ceil(
                             round(float(actual_usd) * 10000, 6)
                         ) / 10000,
                     }, sort_keys=True, allow_nan=False) + "\n")

@@ -127,7 +127,13 @@ class GateTestCase(unittest.TestCase):
         self._git(self.repo, "commit", "-qm", message)
         return self.git_out("rev-parse", "HEAD")
 
-    def write_profile(self, fake_bin, extra=""):
+    def write_profile(self, fake_bin, extra="", billing="api"):
+        """A version 2 profile.
+
+        `billing` declares AI_REVIEW_BILLING_MODE. It defaults to `api`
+        because that is the mode whose behavior these tests pin; pass
+        None to omit the key and exercise the fail-closed default.
+        """
         profile = textwrap.dedent("""\
             REVIEW_HOOKS_PROFILE_VERSION=2
             AI_REVIEW_ENABLED=1
@@ -139,6 +145,8 @@ class GateTestCase(unittest.TestCase):
             AI_REVIEW_ROLLING_SPEND_LIMIT_USD=0
             AI_REVIEW_CLAUDE_BIN='%s'
         """) % fake_bin
+        if billing is not None:
+            profile += "AI_REVIEW_BILLING_MODE=%s\n" % billing
         self.write_file(
             os.path.join(self.repo, ".review-hooks.conf"), profile + extra
         )

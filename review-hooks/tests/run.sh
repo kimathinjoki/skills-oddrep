@@ -256,6 +256,7 @@ EOF
   {
     printf '%s\n' "AI_REVIEW_ENABLED=1"
     printf '%s\n' "AI_REVIEW_PUSH_MODE=run-if-missing"
+    printf '%s\n' "AI_REVIEW_BILLING_MODE=api"
     printf "AI_REVIEW_CLAUDE_BIN='%s'\n" "$fake_claude"
   } >> "$repo/.review-hooks.conf"
 
@@ -330,6 +331,51 @@ test_personal_quota_and_multi_ref_refusal() {
   fi
 }
 
+test_undeclared_billing_mode_refuses() {
+  local repo
+  local base
+  local head
+  local status
+  local fake_claude="$test_root/fake-claude-billing"
+  repo="$(new_repo billing-undeclared)"
+  install_generic "$repo"
+
+  cat > "$fake_claude" <<'EOF'
+#!/usr/bin/env bash
+cat >/dev/null
+echo "the reviewer must never be reached" >&2
+exit 1
+EOF
+  chmod +x "$fake_claude"
+
+  # The shipped profile declares `unknown` on purpose. A paid run must
+  # refuse rather than inherit a guess about who pays per token.
+  {
+    printf '%s\n' "AI_REVIEW_ENABLED=1"
+    printf '%s\n' "AI_REVIEW_PUSH_MODE=run-if-missing"
+    printf "AI_REVIEW_CLAUDE_BIN='%s'\n" "$fake_claude"
+  } >> "$repo/.review-hooks.conf"
+
+  base="$(git -C "$repo" rev-parse HEAD)"
+  printf '%s\n' "review me" >> "$repo/README.md"
+  git -C "$repo" add README.md
+  git -C "$repo" commit -qm "Reviewable"
+  head="$(git -C "$repo" rev-parse HEAD)"
+
+  local output
+  output="$(printf 'refs/heads/main %s refs/heads/main %s\n' "$head" "$base" |
+    AI_REVIEW_CREDENTIAL_SCOPE=ci \
+      bash -c "cd '$repo' && .review-hooks/scripts/run-pre-push-gate.sh" 2>&1)"
+  status=$?
+
+  if [ "$status" = "2" ] &&
+    printf '%s\n' "$output" | grep -q "AI_REVIEW_BILLING_MODE"; then
+    pass "an undeclared billing mode refuses before any paid call"
+  else
+    fail "an undeclared billing mode refuses before any paid call"
+  fi
+}
+
 test_legacy_v1_profile_through_compat_adapter() {
   local repo
   local base
@@ -354,6 +400,7 @@ EOF
   cat > "$repo/.review-hooks.conf" <<EOF
 REVIEW_HOOKS_PROFILE_VERSION=1
 AI_REVIEW_ENABLED=1
+AI_REVIEW_BILLING_MODE=api
 AI_REVIEW_CLAUDE_BIN='$fake_claude'
 EOF
 
@@ -433,6 +480,7 @@ test_commit_msg_checks
 test_pre_push_without_ai
 test_ai_review_and_sensitive_refusal
 test_personal_quota_and_multi_ref_refusal
+test_undeclared_billing_mode_refuses
 test_legacy_v1_profile_through_compat_adapter
 test_doctor_reports_profile_version_one
 test_python_review_gate_suite

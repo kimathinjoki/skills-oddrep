@@ -1,10 +1,11 @@
-"""Public command interface: review, check-push, acknowledge."""
+"""Public command interface: review, check-push, acknowledge, cache."""
 
 import argparse
 import os
 import sys
 
-from .core import EXIT_INCONCLUSIVE, Gate, error
+from . import cacheadmin
+from .core import EXIT_INCONCLUSIVE, Gate, error, info
 from .evidence import RunEvidence
 from .gitwork import TargetError, repo_toplevel
 from .policy import PolicyError, load_policy
@@ -54,6 +55,27 @@ def build_parser():
     acknowledge.add_argument(
         "--reason", required=True, help="ticket or reason for the decision"
     )
+
+    cache = commands.add_parser(
+        "cache",
+        help="inspect and reclaim the evidence store",
+    )
+    cache_actions = cache.add_subparsers(dest="action", required=True)
+    cache_actions.add_parser("stats", help="report what the store holds")
+    cache_actions.add_parser(
+        "explain", help="name the pointer that retains each run"
+    )
+    cache_prune = cache_actions.add_parser(
+        "prune",
+        help="delete unreferenced runs and compact the spend ledger",
+    )
+    # Destructive by request only: a bare `prune` reports and exits, so a
+    # mistaken invocation cannot cost a paid-for decision.
+    cache_prune.add_argument(
+        "--yes",
+        action="store_true",
+        help="apply the deletions instead of reporting them",
+    )
     return parser
 
 
@@ -75,6 +97,9 @@ def main(argv=None, environ=None):
         error("INCONCLUSIVE: %s" % err)
         return EXIT_INCONCLUSIVE
 
+    if args.command == "cache":
+        return _run_cache(repo_root, policy, args)
+
     try:
         gate = Gate(repo_root, policy, environ)
         if args.command == "review":
@@ -87,6 +112,19 @@ def main(argv=None, environ=None):
         return EXIT_INCONCLUSIVE
     except KeyboardInterrupt:
         error("INCONCLUSIVE: interrupted")
+        return EXIT_INCONCLUSIVE
+
+
+def _run_cache(repo_root, policy, args):
+    """Administration never writes evidence; it must not grow what it reports."""
+    try:
+        if args.action == "stats":
+            return cacheadmin.stats(repo_root, policy, info, error)
+        if args.action == "explain":
+            return cacheadmin.explain(repo_root, policy, info, error)
+        return cacheadmin.prune(repo_root, policy, args.yes, info, error)
+    except OSError as err:
+        error("INCONCLUSIVE: cannot read the evidence store: %s" % err)
         return EXIT_INCONCLUSIVE
 
 

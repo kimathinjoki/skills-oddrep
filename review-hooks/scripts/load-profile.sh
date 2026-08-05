@@ -54,6 +54,12 @@ load_review_hooks_profile() {
   : "${AI_REVIEW_MODEL:=}"
   : "${AI_REVIEW_ROLLING_SPEND_LIMIT_USD:=0}"
   : "${AI_REVIEW_ROLLING_SPEND_WINDOW_HOURS:=24}"
+  # Never inferred from the environment. `unknown` fails closed on the paid
+  # path, so an operator declares the billing unit rather than inheriting a
+  # guess. AI_REVIEW_ROLLING_CALL_LIMIT is the plan-mode counterpart to
+  # AI_REVIEW_ROLLING_SPEND_LIMIT_USD; 0 means no window ceiling.
+  : "${AI_REVIEW_BILLING_MODE:=unknown}"
+  : "${AI_REVIEW_ROLLING_CALL_LIMIT:=0}"
   : "${AI_REVIEW_STARTUP_EXIT_CODES:=}"
   : "${AI_REVIEW_BACKEND:=claude}"
   : "${AI_REVIEW_CREDENTIAL_SCOPE:=personal}"
@@ -84,6 +90,7 @@ load_review_hooks_profile() {
   export AI_REVIEW_RETRYABLE_FAILURES AI_REVIEW_MIN_RETRY_TIME
   export AI_REVIEW_MAX_PRIOR_REPORT_BYTES AI_REVIEW_MODEL
   export AI_REVIEW_ROLLING_SPEND_LIMIT_USD AI_REVIEW_ROLLING_SPEND_WINDOW_HOURS
+  export AI_REVIEW_BILLING_MODE AI_REVIEW_ROLLING_CALL_LIMIT
   export AI_REVIEW_STARTUP_EXIT_CODES
   export AI_REVIEW_BACKEND AI_REVIEW_CREDENTIAL_SCOPE
   export AI_REVIEW_ALLOW_PERSONAL_QUOTA AI_REVIEW_CLAUDE_BIN
