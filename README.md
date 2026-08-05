@@ -30,6 +30,11 @@ but does not activate it or change Git configuration.
 | `deliberate-with-peer`        | Either      | Other model  | Grounded proposals, critique, adjudication, and bounded consensus            |
 | `route-codex-subagents`       | Codex       | Codex        | Cost-aware Sol/Terra routing for explicitly requested internal delegation     |
 | `setup-collaboration-hooks`   | Codex       | —            | Safe installation, adaptation, composition, and deactivation of review hooks |
+| `collab-config`               | Either      | —            | View or change every bundle setting: models, billing, policies, budgets      |
+| `session-handoff`             | Either      | —            | Write a resumable handoff and end an expensive session cleanly               |
+
+`collab-config` and `session-handoff` are invocable by name — `/collab-config`
+in Claude Code, `$collab-config` in Codex — and ship in both environments.
 
 ## How the two-way workflow works
 
@@ -502,6 +507,162 @@ adversarial reviewer even when the request begins in Claude. The terminal states
 blocker. The flow never forces matching preferences or silently treats an unavailable peer as
 agreement.
 
+## Configuration
+
+One file owns every setting. Skills read resolved values from it and never name
+a model, provider, or budget directly, so changing what a skill uses is a
+configuration edit rather than a code edit.
+
+```bash
+mkdir -p ~/.config/codex-claude-skills
+cp preferences.example.json ~/.config/codex-claude-skills/preferences.json
+```
+
+Then edit it directly, or ask the bundle:
+
+```text
+/collab-config          # Claude Code
+$collab-config          # Codex
+```
+
+### Changing which model does what
+
+`providers` sets a default per provider; `skills` overrides it per skill. Model
+lives on both because one provider can serve different work with different
+models — Opus 5 for coding, Fable 5 for the frontend:
+
+```json
+{
+  "providers": {
+    "claude": { "billing": "plan", "model": "claude-opus-5" },
+    "codex":  { "billing": "api",  "model": "gpt-5.6-sol" }
+  },
+  "skills": {
+    "codex-implementation": { "model": "gpt-5.6-terra", "effort": "medium" },
+    "ui-nitpicker":         { "model": "claude-fable-5" }
+  }
+}
+```
+
+Resolution walks **skill → role → provider** and stops. A field absent at every
+level stays absent, so an unconfigured model falls through to whatever the CLI
+itself defaults to — the bundle never invents one.
+
+Inspect what a skill will actually use:
+
+```bash
+resolver=.claude/skills/collab-config/scripts/resolve_config.py
+python3 "$resolver" --skill ui-nitpicker
+python3 "$resolver" --skill codex-review
+python3 "$resolver" --policy testPolicy
+python3 "$resolver" --show
+```
+
+**No model list is validated anywhere.** New models, renamed models, and
+provider-specific identifiers all work by putting the string in the config.
+
+### Adding a model the bundle has never heard of
+
+Cost reporting is the one place that needs to know a price. Rather than fail or
+guess, an unknown model reports tokens only and tells you how to price it:
+
+```json
+{
+  "modelRates": {
+    "claude-opus-7":  { "input": 5.00, "output": 25.00 },
+    "some-new-model": { "input": 1.50, "output": 7.50 }
+  }
+}
+```
+
+Rates are USD per million tokens. Entries here override the built-in table, so
+the same block corrects a price that has changed. A malformed entry is dropped
+rather than half-applied.
+
+### Policies
+
+`testPolicy` and `peerAudit` share three states — `required`, `offer`, `off` —
+resolved as: explicit user instruction, then repository guidance, then this
+file, then the documented default (`required` for tests, `offer` for peer
+audit). Test-first is the default, not a mandate; a shared tool cannot impose a
+workflow on every repository that installs it.
+
+### Precedence
+
+A repository may ship `.codex-claude-skills.json` to **tighten** policy. Two
+classes, with opposite winners:
+
+| Class | Examples | Repository may |
+| --- | --- | --- |
+| Spend-authorizing | `billing`, `maxCostUsd`, `provider`, `model` | lower a budget or restrict a provider — never raise or redirect |
+| Process policy | `testPolicy`, `peerAudit` | require stricter than the operator's preference |
+
+An attempt to widen a spend control is a loud error naming both values, not a
+silent clamp. Nothing checked into a repository can authorize spending against
+a personal account.
+
+## Session cost governor
+
+Long sessions get expensive in a way that is invisible while it happens. Every
+request re-sends the whole conversation and the cached prefix bills at read rate
+on every turn, so cumulative cost is roughly `turns × context` — and since
+context grows with turns, **cost rises with the square of session length.**
+Doubling a session's length roughly quadruples its read bill.
+
+The governor reads the current session transcript and reports it:
+
+```bash
+governor=.claude/skills/collab-config/scripts/session_governor.py
+python3 "$governor" --transcript ~/.claude/projects/<slug>/<session-id>.jsonl \
+  --billing plan
+```
+
+```text
+Turns: 214   Rebuilds: 25   Peak context: 631,178 tokens
+Cache: 53,191,616 read, 9,691,848 written (5m) 0 written (1h)
+Cost: $93.29 API-equivalent (not charged on a plan)
+Each further turn re-reads the context for about $0.32
+File drift: 1.00
+```
+
+It recommends a handoff only when a session is **both** expensive and drifted
+off the files it started on. Expensive alone is not a reason — a long session on
+one task is the prompt cache working correctly.
+
+### Running it automatically
+
+```bash
+python3 .claude/skills/collab-config/scripts/configure_session_governor.py
+```
+
+A menu asks where it should apply (user, project, or project-local settings),
+which events to watch, and how the account is billed. Every answer is also a
+flag for automation, and with no action flag and no terminal it refuses rather
+than choosing. `bootstrap.sh --session-governor enable|skip` offers the same.
+
+The hook never ends a session, never compacts, never edits a prompt, and always
+exits zero — advice that could block a turn would be worse than no advice. It
+measures 40–80ms on a 4MB transcript.
+
+### Billing mode matters
+
+Under a subscription plan the dollar figure is an **API-equivalent**, shown
+because "$47 equivalent" reads faster than "94M cache-read tokens". It is inert:
+it sets no threshold and blocks nothing, and evidence records it as
+`notional_usd` rather than `actual_usd`. Under `api` billing, dollar thresholds
+apply. Billing is declared, never inferred.
+
+### Ending a session well
+
+```text
+/session-handoff        # Claude Code
+$session-handoff        # Codex
+```
+
+This writes `plans/agent-handoffs/<task-slug>.md` — the same artifact the
+delegation runner already validates, so a cost-driven handoff and a
+model-to-model handoff are interchangeable.
+
 ### Personal model and effort preferences
 
 Copy and edit the non-executable JSON example outside the project:
@@ -599,6 +760,8 @@ replacement conventions.
 
 ```text
 .agents/skills/
+  collab-config/
+  session-handoff/
   deliberate-with-peer/
   delegate-frontend-to-claude/
     SKILL.md
@@ -615,9 +778,16 @@ replacement conventions.
     SKILL.md
 .claude/skills/
   codex-computer-use/
-  deliberate-with-peer/
   codex-implementation/
   codex-review/
+  collab-config/
+    SKILL.md
+    scripts/
+      resolve_config.py
+      session_governor.py
+      configure_session_governor.py
+  deliberate-with-peer/
+  session-handoff/
   ui-nitpicker/
 review-hooks/
   hooks/

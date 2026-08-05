@@ -60,8 +60,11 @@ strictly more expensive than restarting from a record. This file is that record.
 - Skills are invocable as `/<name>`, so slash access needs no new installer
   surface. `.claude/commands/` exists per the settings schema but its file
   format is undocumented — not used.
-- Baseline test state: **7 of 41 fail**, all because this Mac has Bash 3.2 and
-  `install.sh` requires Bash 4. Not caused by this work.
+- Baseline is now **44 of 44 passing**. The previous 7 failures were Bash 3.2;
+  Bash 5.3 is installed. The last two were a genuine bug (symlinked-path
+  comparison) plus a flaky test: piping a runner into `grep -q` under
+  `pipefail` reports 141 when grep exits first and the runner takes SIGPIPE.
+  Capture output into a variable, then match.
 
 ## Codex-side findings (new, unacted)
 
@@ -73,26 +76,36 @@ strictly more expensive than restarting from a record. This file is that record.
   different: `tokens_used` is a single aggregate with no cache read/write
   breakdown, so it cannot compute rebuild economics the way the Claude side
   does. Do not claim parity.
-- `~/.codex/skills/` exists and holds real skills. The bundle's README tells
-  users to install to `~/.agents/skills/`. **Which one Codex actually reads is
-  unverified** — resolve this before advising users.
+- `~/.codex/skills/` holds only `.system/` (Codex's own built-ins). Third-party
+  skills live in `~/.agents/skills/`, which is what the README already says.
 
 ## Codex queue
 
-- [ ] `X-1` Confirm whether Codex reads `~/.codex/skills/` or `~/.agents/skills/`,
-      then correct the README and `doctor.sh` accordingly.
+- [x] `X-1` Resolved. `~/.codex/skills/` holds only `.system/` (Codex's own
+      built-ins, marked by `.codex-system-skills.marker`); `~/.agents/skills/`
+      holds third-party skills. The README's guidance is correct. Still not
+      verified by running `codex` itself.
 - [ ] `X-2` Inspect a real `rollout_path` file to confirm whether Codex records
       per-turn token usage, and whether Codex can run a command before a turn.
+      Only then is a Codex-side governor buildable.
 
 ## Claude queue
 
 - [ ] `C-1` Decide the naming rule for provider-named skills that get rerouted
       (`codex-implementation` routed to Claude). Design doc documents two
       options and deliberately leaves the choice to the operator.
-- [ ] `C-2` Implement the resolver that reads `preferences.json` and returns a
-      resolved provider/model per skill. Nothing consumes the `skills` block yet.
-- [ ] `C-3` Enforce `testPolicy` at runtime; today it is documented but no code
-      reads it.
+- [x] `C-2` Done. `resolve_config.py` walks skill -> role -> provider, refuses
+      to invent a value, and enforces the two precedence classes. 22 tests.
+- [x] `C-3` Done. `resolve_policy()` returns `testPolicy` / `peerAudit` with
+      documented defaults; `--policy` prints it for skills to consume.
+- [x] `C-6` Done. Model rates are configurable via `modelRates`, so a new or
+      repriced model needs no code change. An unpriced model now prints the
+      exact JSON to add.
+- [x] `C-7` Done. Fixed a real portability bug: the peer runners compared
+      `$repo_root` prefixes without canonicalising, so any repository under a
+      symlinked path (all of macOS `TMPDIR`) had valid deliberation files
+      rejected. Both runners now use `pwd -P`, as run-claude-frontend.sh
+      already did.
 - [ ] `C-4` Add `review-gate cache stats|explain|prune`. `review_gate` still has
       no eviction: `ai-reviews/runs/` grows on every refusal and
       `spend/ledger.jsonl` is re-read whole on every reserve.
@@ -109,14 +122,15 @@ strictly more expensive than restarting from a record. This file is that record.
 - [ ] `O-1` Merge `feat/cache-management` to `main`. The README's curl URLs
       point at `main` and 404 until then.
 - [ ] `O-2` Decide whether to enable the governor, and at which scope:
-      `python3 scripts/configure_session_governor.py`
+      `python3 .claude/skills/collab-config/scripts/configure_session_governor.py`
 
 ## Verification evidence
 
 ```
-tests/run.sh              41 tests, 7 fail (Bash-3 baseline, pre-existing)
-python3 -m unittest tests.test_session_governor            36 pass
+tests/run.sh              44 tests, all pass (Bash 5.3 now installed)
+python3 -m unittest tests.test_session_governor            42 pass
 python3 -m unittest tests.test_configure_session_governor  29 pass
+python3 -m unittest tests.test_resolve_config              22 pass
 ./package.sh --check      archives match
 git diff --check          clean
 ```
@@ -131,9 +145,11 @@ test, capture the failure, then implement.
 ### Exact next prompt
 
 ```text
-Read plans/agent-handoffs/session-cost-governance.md. Work only on C-2: build
-the resolver that reads preferences.json and returns a resolved provider, model,
-effort, and sandbox mode for a given skill name, walking skill -> provider ->
-environment default without inventing a value. Write the failing tests first and
-show me the failure before implementing. Do not touch any other queue item.
+Read plans/agent-handoffs/session-cost-governance.md. Work only on C-4: add
+`review-gate cache stats|explain|prune` to review-hooks/review_gate. Eviction
+must be reachability-based — never delete a report that a live cache entry,
+branch state, or acknowledgement points at, or the gate silently re-buys the
+review. Also compact spend/ledger.jsonl, which is re-read whole on every
+reserve. Write the failing tests first and show me the failure before
+implementing. Do not touch any other queue item.
 ```

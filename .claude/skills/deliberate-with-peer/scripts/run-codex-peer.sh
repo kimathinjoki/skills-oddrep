@@ -88,6 +88,15 @@ case "$deliberation_file" in
   /*) deliberation_path="$deliberation_file" ;;
   *) deliberation_path="$repo_root/$deliberation_file" ;;
 esac
+# Canonicalise both sides before comparing. On macOS TMPDIR and /tmp resolve
+# through symlinks, so git reports /private/var/... while the caller passes
+# /var/... and a valid path would be rejected. run-claude-frontend.sh already
+# does this; these runners did not.
+repo_root="$(cd "$repo_root" && pwd -P)"
+deliberation_dir="$(cd "$(dirname "$deliberation_path")" 2>/dev/null && pwd -P || true)"
+if [ -n "$deliberation_dir" ]; then
+  deliberation_path="$deliberation_dir/$(basename "$deliberation_path")"
+fi
 case "$deliberation_path" in
   "$repo_root"/plans/model-deliberations/*.md) ;;
   *)

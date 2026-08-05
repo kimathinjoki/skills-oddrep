@@ -300,6 +300,96 @@ class CommandLine(unittest.TestCase):
         self.assertNotIn("RECOMMEND HANDOFF", result.stdout)
 
 
+class ConfigurableRates(unittest.TestCase):
+    """Models ship and get repriced constantly. A hardcoded table goes stale,
+    so operators must be able to add or correct a rate without editing code."""
+
+    def _rates_file(self, data):
+        handle = tempfile.NamedTemporaryFile(
+            "w", suffix=".json", delete=False, encoding="utf-8"
+        )
+        with handle:
+            json.dump(data, handle)
+        self.addCleanup(os.unlink, handle.name)
+        return handle.name
+
+    def test_a_new_model_can_be_priced_by_configuration(self):
+        path = self._rates_file(
+            {"modelRates": {"claude-opus-6": {"input": 4.0, "output": 20.0}}}
+        )
+        rates = sg.load_model_rates(path)
+        turns, _ = load([turn(model="claude-opus-6", inp=0, out=1_000_000)])
+        signals = sg.compute(turns, today="2026-08-05", rates=rates)
+        self.assertAlmostEqual(signals.cost_usd, 20.00, places=2)
+        self.assertEqual(signals.unpriced_models, [])
+
+    def test_configuration_can_correct_a_builtin_rate(self):
+        path = self._rates_file(
+            {"modelRates": {"claude-opus-5": {"input": 6.0, "output": 30.0}}}
+        )
+        rates = sg.load_model_rates(path)
+        turns, _ = load([turn(inp=0, out=1_000_000)])
+        self.assertAlmostEqual(
+            sg.compute(turns, today="2026-08-05", rates=rates).cost_usd,
+            30.00,
+            places=2,
+        )
+
+    def test_builtin_rates_survive_when_config_adds_one(self):
+        path = self._rates_file(
+            {"modelRates": {"future-model": {"input": 1.0, "output": 2.0}}}
+        )
+        rates = sg.load_model_rates(path)
+        self.assertIn("claude-opus-5", rates)
+        self.assertIn("future-model", rates)
+
+    def test_malformed_rate_entries_are_ignored_not_guessed(self):
+        path = self._rates_file(
+            {
+                "modelRates": {
+                    "bad-a": {"input": "free"},
+                    "bad-b": {"output": 5.0},
+                    "bad-c": {"input": -1.0, "output": 2.0},
+                    "good": {"input": 1.0, "output": 2.0},
+                }
+            }
+        )
+        rates = sg.load_model_rates(path)
+        for name in ("bad-a", "bad-b", "bad-c"):
+            self.assertNotIn(name, rates)
+        self.assertIn("good", rates)
+
+    def test_missing_or_invalid_config_falls_back_to_builtins(self):
+        self.assertIn("claude-opus-5", sg.load_model_rates("/nonexistent.json"))
+        handle = tempfile.NamedTemporaryFile(
+            "w", suffix=".json", delete=False, encoding="utf-8"
+        )
+        with handle:
+            handle.write("{broken")
+        self.addCleanup(os.unlink, handle.name)
+        self.assertIn("claude-opus-5", sg.load_model_rates(handle.name))
+
+    def test_cli_accepts_a_rates_config(self):
+        path = self._rates_file(
+            {"modelRates": {"claude-opus-6": {"input": 4.0, "output": 20.0}}}
+        )
+        transcript = write_transcript(
+            [turn(model="claude-opus-6", inp=0, out=1_000_000)]
+        )
+        self.addCleanup(os.unlink, transcript)
+        result = subprocess.run(
+            [
+                sys.executable, str(GOVERNOR),
+                "--transcript", transcript,
+                "--rates-config", path,
+                "--billing", "api",
+            ],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("$20.00", result.stdout)
+
+
 class TranscriptResolution(unittest.TestCase):
     """The hook payload is confirmed to carry session_id, tool_name, tool_input,
     and tool_response. It does NOT document a transcript path, so the transcript

@@ -622,18 +622,31 @@ test_peer_runner_dry_runs() {
   printf '%s\n' "Challenge this proposal." >"$prompt"
   cp "$bundle_root/preferences.example.json" "$preferences"
 
-  if "$bundle_root/.agents/skills/deliberate-with-peer/scripts/run-claude-peer.sh" \
-    --repo "$repo" \
-    --prompt-file "$prompt" \
-    --deliberation-file "$deliberation" \
-    --preferences "$preferences" \
-    --dry-run 2>&1 | grep -q 'model: claude-fable-5' &&
+  # Capture, then match. Piping straight into `grep -q` makes this flaky: grep
+  # exits on the first match, the runner takes SIGPIPE, and under `pipefail`
+  # the pipeline reports 141 even though the runner behaved correctly. That is
+  # the same failure mode the review-execution architecture documents.
+  local claude_out
+  local codex_out
+  claude_out="$(
+    "$bundle_root/.agents/skills/deliberate-with-peer/scripts/run-claude-peer.sh" \
+      --repo "$repo" \
+      --prompt-file "$prompt" \
+      --deliberation-file "$deliberation" \
+      --preferences "$preferences" \
+      --dry-run 2>&1
+  )"
+  codex_out="$(
     "$bundle_root/.claude/skills/deliberate-with-peer/scripts/run-codex-peer.sh" \
       --repo "$repo" \
       --prompt-file "$prompt" \
       --deliberation-file "$deliberation" \
       --preferences "$preferences" \
-      --dry-run 2>&1 | grep -q 'model: gpt-5.6-sol'; then
+      --dry-run 2>&1
+  )"
+
+  if printf '%s' "$claude_out" | grep -q 'model: claude-fable-5' &&
+    printf '%s' "$codex_out" | grep -q 'model: gpt-5.6-sol'; then
     pass "peer runners resolve configurable models without launching either CLI"
   else
     fail "peer runners resolve configurable models without launching either CLI"
@@ -998,6 +1011,48 @@ test_session_governor_suite() {
   fi
 }
 
+test_resolve_config_suite() {
+  if python3 -m unittest discover -s "$bundle_root/tests" \
+    -p 'test_resolve_config.py' >/dev/null 2>&1; then
+    pass "configuration resolver unit suite passes"
+  else
+    fail "configuration resolver unit suite passes"
+  fi
+}
+
+# The shipped example must actually exercise the resolver, or it documents a
+# shape nothing reads.
+test_example_preferences_resolve() {
+  local resolver="$bundle_root/.claude/skills/collab-config/scripts/resolve_config.py"
+
+  if python3 "$resolver" --user-config "$bundle_root/preferences.example.json" \
+      --skill ui-nitpicker | grep -q '"model": "claude-fable-5"' &&
+    python3 "$resolver" --user-config "$bundle_root/preferences.example.json" \
+      --skill codex-review | grep -q '"sandbox": "read-only"' &&
+    [ "$(python3 "$resolver" --user-config "$bundle_root/preferences.example.json" \
+      --policy testPolicy)" = "required" ]; then
+    pass "shipped example preferences resolve to concrete values"
+  else
+    fail "shipped example preferences resolve to concrete values"
+  fi
+}
+
+# Both trees ship identical executables, as the bundle already does for
+# read-preference.py.
+test_collab_config_scripts_stay_synced() {
+  local synced=1
+  local name
+  for name in session_governor.py configure_session_governor.py resolve_config.py; do
+    cmp -s "$bundle_root/.claude/skills/collab-config/scripts/$name" \
+      "$bundle_root/.agents/skills/collab-config/scripts/$name" || synced=0
+  done
+  if [ "$synced" = "1" ]; then
+    pass "collab-config scripts stay synchronized across environments"
+  else
+    fail "collab-config scripts stay synchronized across environments"
+  fi
+}
+
 test_session_governor_configurator_suite() {
   if python3 -m unittest discover -s "$bundle_root/tests" \
     -p 'test_configure_session_governor.py' >/dev/null 2>&1; then
@@ -1178,6 +1233,9 @@ test_session_handoff_skill_matches_the_backlog_contract
 test_bootstrap_offers_the_session_governor
 test_session_governor_suite
 test_session_governor_configurator_suite
+test_resolve_config_suite
+test_example_preferences_resolve
+test_collab_config_scripts_stay_synced
 test_session_governor_is_conservative
 test_governor_configurator_preserves_foreign_settings
 test_governor_configurator_refuses_to_guess

@@ -105,9 +105,52 @@ DEFAULTS = {
 }
 
 
-def _rates(model: str, today: str) -> tuple[float, float] | None:
-    if model in MODEL_RATES:
-        return MODEL_RATES[model]
+def load_model_rates(config_path=None):
+    """Built-in rates, overlaid with any the operator has configured.
+
+    Models ship and are repriced constantly, so a table baked into this file
+    goes stale. `modelRates` in the preferences file adds a new model or
+    corrects an existing one without editing code. A malformed entry is
+    dropped rather than half-applied — a wrong price is worse than no price.
+    """
+    rates = dict(MODEL_RATES)
+    if config_path is None:
+        config_path = os.path.join(
+            os.path.expanduser("~"), ".config", "codex-claude-skills",
+            "preferences.json",
+        )
+    try:
+        with open(config_path, "r", encoding="utf-8") as handle:
+            config = json.load(handle)
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return rates
+    if not isinstance(config, dict):
+        return rates
+    configured = config.get("modelRates")
+    if not isinstance(configured, dict):
+        return rates
+    for name, entry in configured.items():
+        if not isinstance(name, str) or not isinstance(entry, dict):
+            continue
+        pair = []
+        for field in ("input", "output"):
+            value = entry.get(field)
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                pair = None
+                break
+            if value < 0:
+                pair = None
+                break
+            pair.append(float(value))
+        if pair:
+            rates[name] = (pair[0], pair[1])
+    return rates
+
+
+def _rates(model, today, table=None):
+    table = MODEL_RATES if table is None else table
+    if model in table:
+        return table[model]
     if model == "claude-sonnet-5":
         return (
             SONNET_5_INTRO_RATES
@@ -289,8 +332,9 @@ def path_drift(turns) -> float | None:
     return 1.0 - (len(early & late) / len(union))
 
 
-def compute(turns, title="", today=None) -> Signals:
+def compute(turns, title="", today=None, rates=None) -> Signals:
     today = today or datetime.now().strftime("%Y-%m-%d")
+    rate_table = MODEL_RATES if rates is None else rates
     signals = Signals(turns=len(turns), title=title)
     if not turns:
         return signals
@@ -313,7 +357,7 @@ def compute(turns, title="", today=None) -> Signals:
         if turn.model:
             models.add(turn.model)
 
-        rates = _rates(turn.model, today)
+        rates = _rates(turn.model, today, rate_table)
         if rates is None:
             if turn.model:
                 unpriced.add(turn.model)
@@ -441,9 +485,19 @@ def render_text(signals: Signals, recommend, reasons, billing) -> str:
                 % signals.marginal_read_usd
             )
     if signals.unpriced_models:
+        # Name the remedy, not just the gap: models ship faster than this table
+        # is updated, and the operator can supply the rate themselves.
         lines.append(
-            "No published rate for: %s (tokens only)"
+            "No published rate for: %s — reporting tokens only."
             % ", ".join(signals.unpriced_models)
+        )
+        lines.append(
+            "  Add it to modelRates in ~/.config/codex-claude-skills/"
+            "preferences.json:"
+        )
+        lines.append(
+            '  "modelRates": { "%s": { "input": 0.00, "output": 0.00 } }'
+            % signals.unpriced_models[0]
         )
     if signals.drift is not None:
         lines.append("File drift: %.2f" % signals.drift)
@@ -517,7 +571,10 @@ def run_hook(args, config):
     transcript = resolve_transcript(hook_input, args.projects_root)
     if transcript:
         turns, title = load_turns(transcript)
-        signals = compute(turns, title, today=args.today)
+        signals = compute(
+            turns, title, today=args.today,
+            rates=load_model_rates(args.rates_config),
+        )
         recommend, reasons = decide(signals, config, args.billing)
         if recommend:
             payload = {
@@ -577,6 +634,13 @@ def build_parser():
     parser.add_argument("--drift-threshold", type=float)
     parser.add_argument("--min-turns-before-drift", type=int)
     parser.add_argument(
+        "--rates-config",
+        help=(
+            "JSON file whose modelRates block adds or corrects model prices "
+            "(default: the user preferences file)"
+        ),
+    )
+    parser.add_argument(
         "--today", help=argparse.SUPPRESS  # test hook for dated pricing
     )
     return parser
@@ -604,7 +668,10 @@ def main(argv=None):
         build_parser().error("either --transcript or --hook EVENT is required")
 
     turns, title = load_turns(args.transcript)
-    signals = compute(turns, title, today=args.today)
+    signals = compute(
+        turns, title, today=args.today,
+        rates=load_model_rates(args.rates_config),
+    )
     recommend, reasons = decide(signals, config, args.billing)
 
     if args.output == "json":
