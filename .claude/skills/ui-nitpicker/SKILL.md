@@ -44,9 +44,15 @@ These are non-negotiable defaults, applied to reviews and to your own implementa
 Never write feature code cold. For any non-trivial UI feature:
 
 1. **Author the plan first** using `references/plan-template.md`: a thorough architecture plan (component tree, state ownership, data flow, file layout) and implementation plan (ordered steps, states covered, spec compliance notes). Store durable plans under `docs/` or `plans/`, then present a concise summary and link before implementation.
-2. **Implement to your own review standard.** Anything Mode A would flag, you don't write.
-3. **Self-review before handing off**: run the Mode A sweep against your own output and fix findings that stay inside the approved plan. Report adjacent redesign or next-flow ideas as proposals; never broaden visible behavior silently.
-4. **Give Codex a frontend logic audit opportunity** for every non-trivial implementation. Use the
+2. **Write the failing test before the component.** Express the acceptance criterion as a test —
+   rendered state, interaction, contract consumption, or accessibility assertion — run it, and
+   capture the failure before writing implementation code. A test authored after the component
+   usually passes against the old markup too and proves nothing. State the exception rather than
+   skipping silently when the change is purely visual with no assertable behavior (a token swap, a
+   spacing fix) or the project has no frontend test harness.
+3. **Implement to your own review standard.** Anything Mode A would flag, you don't write.
+4. **Self-review before handing off**: run the Mode A sweep against your own output and fix findings that stay inside the approved plan. Report adjacent redesign or next-flow ideas as proposals; never broaden visible behavior silently.
+5. **Give Codex a frontend logic audit opportunity** for every non-trivial implementation. Use the
    project-local `codex-review` skill in read-only mode against the exact Claude-authored diff.
    Require a `BLOCK | CAUTION | PASS` verdict focused on state and data flow, backend-contract
    consumption, auth and client trust, loading/error/retry behavior, accessibility semantics,

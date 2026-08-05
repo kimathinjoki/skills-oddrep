@@ -23,7 +23,9 @@ Treat every proposed change as guilty until proven safe.
   dropped real bug.
 - Do not praise the implementation before findings.
 - Do not say "LGTM" unless you can also say what you checked and what remains unchecked.
-- Do not accept tests at face value; check whether they would fail on the old behavior.
+- Do not accept tests at face value; check whether they would fail on the old behavior. A test that
+  passes against the pre-change code does not cover the change — report it as a finding, and say so
+  when the diff adds implementation with no accompanying test and names no exception.
 - Do not ignore small-looking diffs; small changes can break contracts, migrations, permissions, cache keys, retries, and edge cases.
 - Do not let Codex fix issues during a review run unless the user explicitly requested review-and-fix. Review is read-only by default.
 

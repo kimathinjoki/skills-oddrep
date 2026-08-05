@@ -108,6 +108,10 @@ capacity blocker.
 Every spawn prompt must state:
 
 - the worker must not spawn descendants;
+- that a writing worker writes its failing test first, captures the failure, and returns both the
+  pre-implementation failure and the post-implementation pass for the same command, or names the
+  exception that applies (no observable behavior change, or no existing harness) rather than
+  omitting the evidence silently;
 - exact read and write scope;
 - acceptance criteria and non-goals;
 - commands or observations required for verification;

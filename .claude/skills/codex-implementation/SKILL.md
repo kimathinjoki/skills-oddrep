@@ -41,13 +41,24 @@ Do not use this skill for trivial edits that Claude can make directly faster and
    - State the repository root, task, relevant files, constraints, test commands, and expected final response format.
    - Tell Codex to inspect the repository rather than guessing APIs, schemas, or conventions.
 
-4. Validate independently after Codex returns.
+4. Write the test before the implementation.
+   - The order is: write a test that expresses the acceptance criterion, run it, capture the
+     failure, then implement until it passes.
+   - The failure must be for the intended reason. An import error, a typo, or a missing fixture is
+     not evidence that the test covers the behavior.
+   - Report both states: the output before the change and the output after. A test authored after
+     the fix routinely passes against the old code too, which proves nothing.
+   - Exceptions are allowed and must be stated, never silent: changes with no observable behavior
+     (formatting, comments, documentation), a spike explicitly scoped as throwaway, or a repository
+     with no test harness — where the first step is to say so and propose the narrowest harness.
+
+5. Validate independently after Codex returns.
    - Inspect `git status`, `git diff`, and any generated files.
    - Run or at least reason through the relevant tests yourself.
    - Check for unrelated edits, formatter churn, hidden config changes, generated artifacts, and deleted code.
    - Decide what to accept, revise, or discard.
 
-5. Keep the user informed.
+6. Keep the user informed.
    - Before a long Codex run, state the high-level delegation target.
    - After the run, summarize what changed, what was verified, and what remains uncertain.
 

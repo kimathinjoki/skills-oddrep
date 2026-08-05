@@ -810,6 +810,73 @@ test_deliberation_preferences_and_alerts_stay_scoped() {
   fi
 }
 
+# Every skill that authors code must state the test-first contract, and must
+# state that exceptions are named rather than taken silently. A rule with no
+# stated exception gets ignored wholesale the first time it does not fit.
+test_test_first_contract_is_stated_everywhere() {
+  local missing=""
+  local path
+
+  for path in \
+    ".claude/skills/codex-implementation/SKILL.md" \
+    ".claude/skills/codex-implementation/references/implementation-prompt-template.md" \
+    ".claude/skills/codex-implementation/references/validation-and-handoff.md" \
+    ".claude/skills/ui-nitpicker/SKILL.md" \
+    ".claude/skills/codex-review/SKILL.md" \
+    ".agents/skills/delegate-frontend-to-claude/SKILL.md" \
+    ".agents/skills/route-codex-subagents/SKILL.md" \
+    ".agents/skills/route-codex-subagents/references/task-packet.md"; do
+    if ! grep -qiE 'failing test|test before|test-first|old behavior' \
+      "$bundle_root/$path"; then
+      missing="$missing $path(rule)"
+    fi
+    if ! grep -qiE 'exception|no test applies' "$bundle_root/$path"; then
+      missing="$missing $path(exception)"
+    fi
+  done
+
+  if [ -z "$missing" ]; then
+    pass "test-first contract is stated in every code-authoring skill"
+  else
+    fail "test-first contract is stated in every code-authoring skill:$missing"
+  fi
+}
+
+test_session_governor_suite() {
+  # No -t: tests/ is not an importable package, and the start directory becomes
+  # the top level. This matches review-hooks/tests/run.sh.
+  if python3 -m unittest discover -s "$bundle_root/tests" \
+    -p 'test_session_governor.py' >/dev/null 2>&1; then
+    pass "session governor unit suite passes"
+  else
+    fail "session governor unit suite passes"
+  fi
+}
+
+# The governor must never fire on a long session that stayed on one task, and
+# must never price a model whose rate is not published.
+test_session_governor_is_conservative() {
+  local transcript="$test_root/governor-on-task.jsonl"
+  local out
+
+  : > "$transcript"
+  local i
+  for i in $(seq 1 14); do
+    printf '%s\n' "{\"type\":\"assistant\",\"isSidechain\":false,\"timestamp\":\"2026-08-04T02:00:00.000Z\",\"message\":{\"model\":\"claude-opus-5\",\"content\":[{\"type\":\"tool_use\",\"name\":\"Read\",\"input\":{\"file_path\":\"same.py\"}}],\"usage\":{\"input_tokens\":1,\"output_tokens\":10,\"cache_read_input_tokens\":17078,\"cache_creation_input_tokens\":174070,\"cache_creation\":{\"ephemeral_5m_input_tokens\":174070,\"ephemeral_1h_input_tokens\":0}}}}" >> "$transcript"
+  done
+
+  out="$(python3 "$bundle_root/scripts/session_governor.py" \
+    --transcript "$transcript" --billing api 2>&1)"
+
+  if [ "$?" -eq 0 ] &&
+    ! printf '%s' "$out" | grep -q "RECOMMEND HANDOFF" &&
+    printf '%s' "$out" | grep -q "Rebuilds: 14"; then
+    pass "session governor stays quiet on an expensive but on-task session"
+  else
+    fail "session governor stays quiet on an expensive but on-task session"
+  fi
+}
+
 test_spend_ledger_settles_to_actual_spend() {
   local repo
   repo="$(new_repo spend-ledger)"
@@ -894,6 +961,9 @@ test_dependency_check_is_profile_aware
 test_dependency_install_is_explicit_and_dry_runnable
 test_missing_model_clis_are_manual_capabilities
 test_deliberation_preferences_and_alerts_stay_scoped
+test_test_first_contract_is_stated_everywhere
+test_session_governor_suite
+test_session_governor_is_conservative
 test_spend_ledger_settles_to_actual_spend
 
 if [ "$failures" -gt 0 ]; then

@@ -34,6 +34,20 @@ You are Codex running inside this repository as an implementation agent. Your jo
 
 - [List features, refactors, files, or behaviors that must remain out of scope.]
 
+## Failing test first (required)
+
+Before changing any implementation file:
+
+1. Write a test that expresses the acceptance criteria below.
+2. Run it and paste the failure output into your final response.
+3. Confirm the failure is for the intended reason — not an import error, a typo, or a missing
+   fixture.
+4. Only then implement, and re-run the same command.
+
+Report the before and after output for that exact command. If you believe no test applies, say so
+explicitly and name which exception applies (no observable behavior change, an explicitly
+throwaway spike, or no existing harness); do not skip this section silently.
+
 ## Acceptance criteria
 
 - [Concrete behavior 1.]

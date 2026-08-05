@@ -15,6 +15,19 @@ Before saying that work is fixed, complete, passing, or ready:
 Delegated-agent summaries, earlier runs, partial checks, and a clean-looking diff are leads, not
 proof. Apply this gate before committing, pushing, opening a pull request, or returning control.
 
+## Test-first gate
+
+A passing test proves nothing on its own — it must have failed first, for the right reason.
+
+1. Confirm a test covering the change existed before the implementation, and that its recorded
+   failure output names the behavior under test rather than a setup error.
+2. When that record is missing, reconstruct it: stash or revert the implementation, run the test,
+   and confirm it fails. A test that passes against the old code does not cover the change.
+3. Treat an absent test as an open finding unless a stated exception applies — no observable
+   behavior change, an explicitly throwaway spike, or no existing harness.
+4. Never accept "tests pass" as evidence that the work is correct when the tests were authored
+   after the fix and never observed failing.
+
 ## Diff inspection
 
 Run:

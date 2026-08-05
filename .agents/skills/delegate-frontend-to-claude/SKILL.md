@@ -103,6 +103,9 @@ Require Claude to:
 - stop dependent frontend implementation when a backend finding invalidates the contract;
 - escalate money/security MUST-FIX findings to the operator instead of silently accepting them;
 - read `AGENTS.md`, `apps/web/DESIGN_SYSTEM.md`, and only the additional UI guidance selected by `AGENTS.md`;
+- write the failing test before the implementation, capture its failure output, confirm the failure
+  names the behavior rather than a setup error, and report the before and after output for the same
+  command; state which exception applies rather than skipping silently;
 - implement only the named frontend behavior and tests;
 - use the TanStack shell, design-system primitives, and project navigation APIs;
 - cover loading, empty, error, success, disabled, responsive, keyboard, and dark-mode states when applicable;

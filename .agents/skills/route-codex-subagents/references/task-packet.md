@@ -29,6 +29,8 @@ Verification:
 
 Constraints:
 - Do not spawn subagents.
+- Write the failing test before any implementation file. Capture its failure, confirm the failure
+  names the behavior and not a setup error, then implement. If no test applies, name the exception.
 - Do not expand scope or redesign the contract.
 - Stop and return UNCERTAIN if the packet is insufficient.
 - Preserve unrelated work.
@@ -36,6 +38,8 @@ Constraints:
 Return:
 - Changed or inspected paths.
 - Concise findings or implementation summary.
+- The test command, its failure output before the change, and its output after. State the exception
+  when no test applies.
 - Commands run and exact outcomes.
 - One row per criterion:
   criterion | SATISFIED / UNSATISFIED / UNCERTAIN | file or symbol | verification | risk
