@@ -78,6 +78,145 @@ codex exec --help | sed -n '1,80p'
 Do not infer browser or computer-use support from the Codex CLI alone. Use those capabilities only
 when the active environment visibly exposes them.
 
+## Quick install
+
+Linux, macOS, and WSL:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kimathinjoki/skills-oddrep/main/install-remote.sh | sh
+```
+
+Windows PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/kimathinjoki/skills-oddrep/main/install-remote.ps1 | iex
+```
+
+That installs the skills for the current user, so every repository you open with
+Claude Code or Codex can use them. It does not touch any repository.
+
+### What the remote installer will and will not do
+
+This bundle asks operators to review policy before running it, so its network
+installer is deliberately narrow. It copies skill definitions and stops there.
+
+It never activates Git hooks, changes Git configuration, enables AI review,
+installs system packages, authenticates a CLI, or writes outside
+`~/.claude/skills` and `~/.agents/skills`. Everything with a cost or a blast
+radius stays an explicit, separate command.
+
+Read it before running it if you prefer, which is the reasonable default for
+any `curl | sh`:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/kimathinjoki/skills-oddrep/main/install-remote.sh
+less install-remote.sh
+sh install-remote.sh --dry-run
+```
+
+`install-remote.sh` is POSIX `sh` rather than Bash because it has to run before
+anything is known about the host shell. Pass options through `sh -s --` when
+piping:
+
+```bash
+curl -fsSL .../install-remote.sh | sh -s -- --repo /path/to/repo
+curl -fsSL .../install-remote.sh | sh -s -- --ref v2.1.1
+curl -fsSL .../install-remote.sh | sh -s -- --skip-frontend-delegation
+```
+
+| Option | Effect |
+| --- | --- |
+| `--user` | Install skills for the current user (default) |
+| `--repo PATH` | Install into one repository, including the inactive `review-hooks/` |
+| `--ref REF` | Install a branch, tag, or commit |
+| `--source-repo OWNER/NAME` | Fetch from a fork |
+| `--from-dir PATH` | Install from a local bundle and skip the download |
+| `--force` | Update user-level skills that have local drift |
+| `--skip-frontend-delegation` | Omit the layout-specific `delegate-frontend-to-claude` |
+| `--dry-run` | Report the resolved plan without writing |
+
+Drift protection matches the local installer: existing user skills that differ
+from the bundle are reported and preserved until `--force`, and symlinked
+destinations are never written through.
+
+### Platform support
+
+| Capability | Linux | macOS | Windows (WSL) | Windows (native) |
+| --- | --- | --- | --- | --- |
+| Claude and Codex skills | yes | yes | yes | yes |
+| `review-hooks` deterministic gates | yes | Bash 4 required | yes | no |
+| `review_gate` AI review | yes | Bash 4 required | yes | no |
+| `route-codex-subagents` ledger | yes | yes | yes | no |
+
+Two platform limits are structural rather than incidental:
+
+- `review_gate/store.py` and `route-codex-subagents/scripts/subagent_ledger.py`
+  import `fcntl` for the advisory locking that makes the rolling spend ledger
+  and the fan-out budget safe under concurrency. Native Windows Python has no
+  `fcntl`, so the PowerShell installer is skills-only and refuses `-Repo`.
+  Use WSL for the review hooks and for subagent routing.
+- `install.sh`, `bootstrap.sh`, and the hook adapters need Bash 4. macOS ships
+  Bash 3.2, so a `--repo` install there needs `brew install bash`. The remote
+  installer locates a Bash 4 itself and reports that exact remedy when it
+  cannot find one. A `--user` install needs no Bash at all.
+
+### After installing
+
+Confirm the skills are visible to each CLI:
+
+```bash
+find ~/.claude/skills ~/.agents/skills -maxdepth 2 -name SKILL.md -print | sort
+```
+
+Both CLIs are separate prerequisites. The installer reports whichever is
+missing but never installs or authenticates either one:
+
+```bash
+command -v claude && claude --version
+command -v codex && codex --version
+```
+
+If Codex does not discover `~/.agents/skills`, mirror the same directories to
+`~/.codex/skills`; installed Codex builds differ on which root they read.
+
+### Updating and uninstalling
+
+Rerun the same command to update. Skills you have edited locally are reported
+as drift and preserved until you pass `--force`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kimathinjoki/skills-oddrep/main/install-remote.sh | sh -s -- --force
+```
+
+Uninstalling is a directory removal, because a user-level install writes
+nothing else:
+
+```bash
+rm -rf ~/.claude/skills/{codex-computer-use,codex-implementation,codex-review,deliberate-with-peer,ui-nitpicker}
+rm -rf ~/.agents/skills/{delegate-frontend-to-claude,deliberate-with-peer,route-codex-subagents,setup-collaboration-hooks}
+```
+
+Repositories where you activated the hooks are separate, and deactivation
+restores whatever hook path was there before:
+
+```bash
+review-hooks/install.sh --repo /path/to/repo --deactivate
+```
+
+### One caveat before installing for everyone
+
+`delegate-frontend-to-claude` encodes the ownership model it was written for:
+`apps/web/`, TanStack navigation, a design system, `pnpm` checks, and a page
+visual-audit workflow. Installed at user level it is offered in every
+repository, including ones shaped differently. Either adapt it, or omit it:
+
+```bash
+curl -fsSL .../install-remote.sh | sh -s -- --skip-frontend-delegation
+```
+
+The other skills instruct the agent to discover local guidance before acting
+and are broadly repository-agnostic.
+
 ## Install into a project
 
 Project-local installation is recommended because the skills and their assumptions can be reviewed
@@ -495,6 +634,8 @@ LICENSE
 bootstrap.sh
 doctor.sh
 install.sh
+install-remote.sh
+install-remote.ps1
 package.sh
 preferences.example.json
 tests/

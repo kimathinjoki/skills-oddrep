@@ -52,6 +52,8 @@ cp \
   "$bundle_root/bootstrap.sh" \
   "$bundle_root/doctor.sh" \
   "$bundle_root/install.sh" \
+  "$bundle_root/install-remote.sh" \
+  "$bundle_root/install-remote.ps1" \
   "$bundle_root/package.sh" \
   "$bundle_root/preferences.example.json" \
   "$expected_root/"

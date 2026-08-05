@@ -77,6 +77,124 @@ test_install_is_inactive() {
   fi
 }
 
+# The remote installer runs from `curl | sh` before anything is known about the
+# host shell, so every test below drives it through `sh` and `--from-dir`. No
+# test may reach the network.
+test_remote_installer_is_posix_and_offline_testable() {
+  local script="$bundle_root/install-remote.sh"
+  local checked_with="sh"
+
+  if command -v dash >/dev/null 2>&1; then
+    checked_with="dash"
+  fi
+
+  # dash -n is the real POSIX parse check. The grep only catches bashisms dash
+  # tolerates. BASH_VERSINFO is deliberately not forbidden: it appears solely
+  # inside single-quoted `bash -c` payloads used to probe a candidate Bash.
+  if [ -x "$script" ] &&
+    sh -n "$script" &&
+    "$checked_with" -n "$script" &&
+    ! grep -qE '\[\[|^[[:space:]]*local |declare -|mapfile|readarray' "$script" &&
+    "$script" --help | grep -Fq -- "--from-dir"; then
+    pass "remote installer is POSIX sh and exposes an offline source"
+  else
+    fail "remote installer is POSIX sh and exposes an offline source"
+  fi
+}
+
+test_remote_installer_user_scope_is_idempotent_and_drift_safe() {
+  local home="$test_root/remote-home"
+  local script="$bundle_root/install-remote.sh"
+  local drift_status=0
+
+  mkdir -p "$home"
+
+  if ! HOME="$home" sh "$script" --from-dir "$bundle_root" --dry-run >/dev/null 2>&1; then
+    fail "remote installer user scope is idempotent and drift safe"
+    return
+  fi
+  if [ -e "$home/.claude/skills" ]; then
+    fail "remote installer user scope is idempotent and drift safe"
+    return
+  fi
+
+  HOME="$home" sh "$script" --from-dir "$bundle_root" >/dev/null 2>&1
+  HOME="$home" sh "$script" --from-dir "$bundle_root" >/dev/null 2>&1 ||
+    {
+      fail "remote installer user scope is idempotent and drift safe"
+      return
+    }
+
+  printf 'drift\n' >> "$home/.claude/skills/codex-review/SKILL.md"
+  HOME="$home" sh "$script" --from-dir "$bundle_root" >/dev/null 2>&1 || drift_status=$?
+
+  if [ "$drift_status" -eq 2 ] &&
+    grep -Fq drift "$home/.claude/skills/codex-review/SKILL.md" &&
+    HOME="$home" sh "$script" --from-dir "$bundle_root" --force >/dev/null 2>&1 &&
+    ! grep -Fq drift "$home/.claude/skills/codex-review/SKILL.md" &&
+    [ -f "$home/.agents/skills/route-codex-subagents/scripts/subagent_ledger.py" ]; then
+    pass "remote installer user scope is idempotent and drift safe"
+  else
+    fail "remote installer user scope is idempotent and drift safe"
+  fi
+}
+
+test_remote_installer_refuses_symlinked_user_skills() {
+  local home="$test_root/remote-symlink-home"
+  local script="$bundle_root/install-remote.sh"
+  local status=0
+
+  mkdir -p "$home/.claude/skills" "$home/decoy"
+  ln -s "$home/decoy" "$home/.claude/skills/ui-nitpicker"
+
+  HOME="$home" sh "$script" --from-dir "$bundle_root" >/dev/null 2>&1 || status=$?
+
+  if [ "$status" -eq 2 ] &&
+    [ -L "$home/.claude/skills/ui-nitpicker" ] &&
+    [ ! -e "$home/decoy/SKILL.md" ]; then
+    pass "remote installer refuses symlinked user skill destinations"
+  else
+    fail "remote installer refuses symlinked user skill destinations"
+  fi
+}
+
+test_remote_installer_never_touches_git_configuration() {
+  local repo
+  local home="$test_root/remote-git-home"
+  local script="$bundle_root/install-remote.sh"
+
+  repo="$(new_repo remote-git)"
+  mkdir -p "$home"
+
+  HOME="$home" sh "$script" --from-dir "$bundle_root" >/dev/null 2>&1
+
+  if [ -z "$(git -C "$repo" config --local --get core.hooksPath || true)" ] &&
+    [ ! -e "$repo/.collaboration-hooks" ] &&
+    [ ! -e "$repo/.review-hooks.conf" ] &&
+    grep -Fq "Git hooks were not activated" "$script"; then
+    pass "remote installer leaves Git hooks and configuration alone"
+  else
+    fail "remote installer leaves Git hooks and configuration alone"
+  fi
+}
+
+# store.py and subagent_ledger.py both import fcntl, which native Windows
+# Python does not provide. The PowerShell installer must say so and must not
+# offer a repository install that would silently produce a broken runtime.
+test_remote_installer_windows_documents_posix_only_runtime() {
+  local script="$bundle_root/install-remote.ps1"
+
+  if [ -f "$script" ] &&
+    grep -Fq "fcntl" "$script" &&
+    grep -Fq "WSL" "$script" &&
+    grep -Fq -- "-Repo is not supported on Windows PowerShell" "$script" &&
+    grep -Fq "DryRun" "$script"; then
+    pass "Windows installer documents the POSIX-only review runtime"
+  else
+    fail "Windows installer documents the POSIX-only review runtime"
+  fi
+}
+
 test_subagent_routing_policy_is_bounded() {
   local skill="$bundle_root/.agents/skills/route-codex-subagents/SKILL.md"
   local packet="$bundle_root/.agents/skills/route-codex-subagents/references/task-packet.md"
@@ -749,6 +867,11 @@ EOF
 }
 
 test_install_is_inactive
+test_remote_installer_is_posix_and_offline_testable
+test_remote_installer_user_scope_is_idempotent_and_drift_safe
+test_remote_installer_refuses_symlinked_user_skills
+test_remote_installer_never_touches_git_configuration
+test_remote_installer_windows_documents_posix_only_runtime
 test_subagent_routing_policy_is_bounded
 test_subagent_ledger_requires_canonical_root
 test_subagent_ledger_baselines_historical_agents
