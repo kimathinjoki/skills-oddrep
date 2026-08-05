@@ -4,6 +4,19 @@ Create one file at `plans/agent-handoffs/<task-slug>.md`. Replace every brackete
 detail in the linked source artifacts; this file owns delegation state.
 
 ```markdown
+# Delegation backlog: [task]
+
+## Start here
+
+### Activation prompt
+
+Paste this into a fresh session:
+
+```text
+Read plans/agent-handoffs/[task-slug].md and continue that work. Report the
+open queues and the next owner before doing anything else.
+```
+
 # Delegation backlog: [task title]
 
 Last updated: [ISO timestamp]

@@ -936,6 +936,29 @@ test_codex_side_states_the_governor_limitation() {
 
 # The handoff skill must write the artifact the delegation runner validates, so
 # a cost-driven handoff and a delegated one are interchangeable.
+test_written_handoff_carries_its_own_activation_prompt() {
+  local doc="$bundle_root/plans/agent-handoffs/session-cost-governance.md"
+  local missing=""
+  local marker
+
+  if [ ! -f "$doc" ]; then
+    pass "no written handoff to check"
+    return
+  fi
+  for marker in "## Start here" "### Activation prompt" "### Exact next prompt"; do
+    grep -Fq "$marker" "$doc" || missing="$missing [$marker]"
+  done
+  # The activation prompt must name the file, or it cannot bootstrap itself.
+  grep -Fq "plans/agent-handoffs/session-cost-governance.md" "$doc" ||
+    missing="$missing [self-reference]"
+
+  if [ -z "$missing" ]; then
+    pass "written handoff carries its own activation prompt"
+  else
+    fail "written handoff carries its own activation prompt:$missing"
+  fi
+}
+
 test_session_handoff_skill_matches_the_backlog_contract() {
   local missing=""
   local marker
@@ -950,6 +973,8 @@ test_session_handoff_skill_matches_the_backlog_contract() {
     fi
     for marker in \
       "plans/agent-handoffs/" \
+      "## Start here" \
+      "### Activation prompt" \
       "Status:" \
       "Next owner:" \
       "## Codex queue" \
@@ -1230,6 +1255,7 @@ test_slash_skills_exist_in_both_environments
 test_collab_config_covers_every_settings_group
 test_codex_side_states_the_governor_limitation
 test_session_handoff_skill_matches_the_backlog_contract
+test_written_handoff_carries_its_own_activation_prompt
 test_bootstrap_offers_the_session_governor
 test_session_governor_suite
 test_session_governor_configurator_suite

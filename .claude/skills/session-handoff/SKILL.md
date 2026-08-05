@@ -17,6 +17,33 @@ square of session length. Handing off early saves superlinearly more than
 handing off late. A session that has also drifted onto different files is
 paying that price to carry context it is no longer using.
 
+## Start here (the activation prompt)
+
+Put this at the **top** of the file, before anything else. A handoff whose
+reader has to work out how to resume it has not finished the job, and the next
+session should not have to read the whole document to begin.
+
+```markdown
+## Start here
+
+### Activation prompt
+
+Paste this into a fresh session:
+
+```text
+Read plans/agent-handoffs/<task-slug>.md and continue that work.
+
+Do not re-read the repository to rebuild context — the "Confirmed facts"
+section exists so you do not repeat that work. Start by reporting the open
+queues and the recommended next item, then wait for me to choose. If I tell
+you to proceed, take exactly one item and follow the test-first contract.
+```
+```
+
+Two prompts, not one. The activation prompt above resumes the handoff and lets
+the operator pick. The `### Exact next prompt` near the bottom is scoped to one
+specific item for when the choice is already made. Write both.
+
 ## Write the backlog
 
 Create or update:

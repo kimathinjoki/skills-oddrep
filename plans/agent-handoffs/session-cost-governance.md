@@ -5,6 +5,35 @@ Next owner: Claude (fresh session)
 Branch: `feat/cache-management`
 Last pushed: see `git log --oneline -1 origin/feat/cache-management`
 
+## Start here
+
+### Activation prompt
+
+Paste this into a fresh session, in either Claude Code or Codex:
+
+```text
+Read plans/agent-handoffs/session-cost-governance.md and continue that work.
+
+Do not re-read the repository to rebuild context — the "Confirmed facts"
+section exists so you do not repeat that work, and re-deriving it is what made
+the previous session expensive. Start by running the checks under "Verification
+evidence" so we both know the tree is green, then report the open queues and
+recommend one item. Wait for me to choose. Once I choose, take exactly that one
+item and follow the test-first contract: write the failing test, show me the
+failure, then implement.
+```
+
+If you already know which item you want, skip the above and use
+[the exact next prompt](#exact-next-prompt) at the bottom, which is scoped to a
+single task.
+
+To see what the previous session cost before deciding how much to take on:
+
+```bash
+python3 .claude/skills/collab-config/scripts/session_governor.py \
+  --transcript ~/.claude/projects/<slug>/<session-id>.jsonl --billing plan
+```
+
 ## Why this handoff exists
 
 The session that produced this work reached roughly 740k context and ~$130
@@ -60,7 +89,7 @@ strictly more expensive than restarting from a record. This file is that record.
 - Skills are invocable as `/<name>`, so slash access needs no new installer
   surface. `.claude/commands/` exists per the settings schema but its file
   format is undocumented — not used.
-- Baseline is now **44 of 44 passing**. The previous 7 failures were Bash 3.2;
+- Baseline is now **45 of 45 passing**. The previous 7 failures were Bash 3.2;
   Bash 5.3 is installed. The last two were a genuine bug (symlinked-path
   comparison) plus a flaky test: piping a runner into `grep -q` under
   `pipefail` reports 141 when grep exits first and the runner takes SIGPIPE.
@@ -85,15 +114,29 @@ strictly more expensive than restarting from a record. This file is that record.
       built-ins, marked by `.codex-system-skills.marker`); `~/.agents/skills/`
       holds third-party skills. The README's guidance is correct. Still not
       verified by running `codex` itself.
-- [ ] `X-2` Inspect a real `rollout_path` file to confirm whether Codex records
-      per-turn token usage, and whether Codex can run a command before a turn.
-      Only then is a Codex-side governor buildable.
+- [ ] `X-2` **Blocked, with a known unblock.** `SELECT COUNT(*) FROM threads`
+      in `~/.codex/state_5.sqlite` returns 0 and no rollout `.jsonl` exists on
+      disk, so there is nothing to inspect yet. Codex is installed
+      (0.146.0, at `~/.codex/packages/standalone/releases/<ver>/bin/codex`) but
+      has recorded no sessions.
+      **Unblock:** run one real Codex session, then
+      `sqlite3 ~/.codex/state_5.sqlite "SELECT rollout_path FROM threads LIMIT 1;"`
+      and inspect that file for per-turn token usage. Only if it records usage
+      per turn — not just the aggregate `tokens_used` — can a Codex governor
+      compute rebuild economics. If it records only the aggregate, say so and
+      build a token-total reporter instead; do not claim parity.
 
 ## Claude queue
 
-- [ ] `C-1` Decide the naming rule for provider-named skills that get rerouted
-      (`codex-implementation` routed to Claude). Design doc documents two
-      options and deliberately leaves the choice to the operator.
+- [ ] `C-1` **Decided — implement it.** The operator chose the neutral-alias
+      option: "on skills routed to provider, we can have an alternative that's
+      not linked to provider." So add provider-neutral primary names
+      (`implementation`, `review`, `computer-use`, `frontend`) and keep the
+      `codex-*` names as permanent aliases so nobody's muscle memory breaks.
+      A rerouted skill must then be reachable under a name that stays true.
+      Touch: the skill directories, `DEFAULT_SKILL_ROLES` in
+      `resolve_config.py`, the README skills table, and a contract test that
+      both names resolve to the same role.
 - [x] `C-2` Done. `resolve_config.py` walks skill -> role -> provider, refuses
       to invent a value, and enforces the two precedence classes. 22 tests.
 - [x] `C-3` Done. `resolve_policy()` returns `testPolicy` / `peerAudit` with
@@ -109,8 +152,19 @@ strictly more expensive than restarting from a record. This file is that record.
 - [ ] `C-4` Add `review-gate cache stats|explain|prune`. `review_gate` still has
       no eviction: `ai-reviews/runs/` grows on every refusal and
       `spend/ledger.jsonl` is re-read whole on every reserve.
-- [ ] `C-5` Add `AI_REVIEW_BILLING_MODE` to the review profile so plan-mode
-      users stop being blocked by notional spend.
+- [ ] `C-5` Add `AI_REVIEW_BILLING_MODE=api|plan|unknown`. Fully specified in
+      `docs/harness/collaboration-configuration-architecture.md` — implement
+      that, do not redesign it. Exact touch points:
+      * `review-hooks/scripts/load-profile.sh` — default and export the new key
+      * `review-hooks/review_gate/policy.py` — validate it onto `Policy`
+      * `review-hooks/review_gate/core.py` — under `plan`, skip the rolling
+        limit refusal and use reason code `quota_window`, not `spend_limit`
+      * `review-hooks/review_gate/store.py` — write `notional_usd` instead of
+        `actual_usd` under `plan`
+      * `review-hooks/profiles/generic.conf` + README
+      Under `api`, existing behavior must be byte-for-byte unchanged — assert
+      that in a test. A plan-mode profile that also sets a dollar limit should
+      fail validation rather than silently ignoring it.
 
 ## Codex return queue
 
@@ -127,7 +181,7 @@ strictly more expensive than restarting from a record. This file is that record.
 ## Verification evidence
 
 ```
-tests/run.sh              44 tests, all pass (Bash 5.3 now installed)
+tests/run.sh              45 tests, all pass (Bash 5.3 now installed)
 python3 -m unittest tests.test_session_governor            42 pass
 python3 -m unittest tests.test_configure_session_governor  29 pass
 python3 -m unittest tests.test_resolve_config              22 pass

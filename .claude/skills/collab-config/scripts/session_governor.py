@@ -517,7 +517,13 @@ def render_text(signals: Signals, recommend, reasons, billing) -> str:
             "Cost grows with the square of session length, so handing off now "
             "saves more than handing off later."
         )
-        lines.append("Write a handoff and continue in a fresh session.")
+        lines.append(
+            "Run /session-handoff (Claude) or $session-handoff (Codex) to write"
+        )
+        lines.append(
+            "a resumable record, then start a fresh session from its activation"
+        )
+        lines.append("prompt.")
     return "\n".join(lines)
 
 
