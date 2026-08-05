@@ -853,6 +853,69 @@ test_session_governor_suite() {
   fi
 }
 
+test_session_governor_configurator_suite() {
+  if python3 -m unittest discover -s "$bundle_root/tests" \
+    -p 'test_configure_session_governor.py' >/dev/null 2>&1; then
+    pass "session governor configurator unit suite passes"
+  else
+    fail "session governor configurator unit suite passes"
+  fi
+}
+
+# Registering the hook must never damage an existing settings file, and must
+# never activate anything without an explicit action flag.
+test_governor_configurator_preserves_foreign_settings() {
+  local settings="$test_root/governor-settings.json"
+  local status=0
+
+  cat > "$settings" <<'JSON'
+{
+  "theme": "dark",
+  "preferredNotifChannel": "terminal_bell",
+  "hooks": {
+    "PostToolUse": [
+      { "matcher": "Write|Edit", "hooks": [{ "type": "command", "command": "prettier" }] }
+    ]
+  }
+}
+JSON
+
+  python3 "$bundle_root/scripts/configure_session_governor.py" \
+    --settings "$settings" --enable --events UserPromptSubmit,PreCompact \
+    --billing plan >/dev/null 2>&1 || status=1
+
+  if [ "$status" -eq 0 ] &&
+    python3 - "$settings" <<'PY'
+import json, sys
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+assert data["theme"] == "dark", "theme lost"
+assert data["preferredNotifChannel"] == "terminal_bell", "notif channel lost"
+assert data["hooks"]["PostToolUse"][0]["hooks"][0]["command"] == "prettier", "foreign hook lost"
+for event in ("UserPromptSubmit", "PreCompact"):
+    commands = [e["command"] for g in data["hooks"][event] for e in g["hooks"]]
+    assert any("session_governor.py" in c for c in commands), event
+PY
+  then
+    pass "governor configurator merges without damaging existing settings"
+  else
+    fail "governor configurator merges without damaging existing settings"
+  fi
+}
+
+test_governor_configurator_refuses_to_guess() {
+  local settings="$test_root/governor-noguess.json"
+  printf '%s\n' '{"theme":"dark"}' > "$settings"
+
+  # No action flag and no TTY: it must refuse rather than pick an action.
+  if ! python3 "$bundle_root/scripts/configure_session_governor.py" \
+    --settings "$settings" >/dev/null 2>&1 &&
+    grep -Fq '"theme":"dark"' "$settings"; then
+    pass "governor configurator refuses to act without an explicit choice"
+  else
+    fail "governor configurator refuses to act without an explicit choice"
+  fi
+}
+
 # The governor must never fire on a long session that stayed on one task, and
 # must never price a model whose rate is not published.
 test_session_governor_is_conservative() {
@@ -963,7 +1026,10 @@ test_missing_model_clis_are_manual_capabilities
 test_deliberation_preferences_and_alerts_stay_scoped
 test_test_first_contract_is_stated_everywhere
 test_session_governor_suite
+test_session_governor_configurator_suite
 test_session_governor_is_conservative
+test_governor_configurator_preserves_foreign_settings
+test_governor_configurator_refuses_to_guess
 test_spend_ledger_settles_to_actual_spend
 
 if [ "$failures" -gt 0 ]; then
